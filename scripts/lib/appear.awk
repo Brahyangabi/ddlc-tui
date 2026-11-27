@@ -456,10 +456,14 @@ END {
             if (SEP) printf "%s", STAGE
             else     printf "%s", STAGE
         }
+        # Rows are newline-delimited for the pacer (bash reads by newline),
+        # but the newline is a transport detail: printing it to a terminal
+        # scrolls the screen when a row ends in the bottom-right cell, which
+        # smears the composited frames.  --static writes no newlines at all.
         for (y = 1; y <= ROWS_OF[f]; y++) {
             # the row already opens with its own cursor move
             if (SEP) printf "%s\n", XS[f, y]
-            else     printf "%s\n", YR[f, y]
+            else     printf "%s", YR[f, y]
         }
         if (SEP) printf "%s\n", RSCH
         fflush()

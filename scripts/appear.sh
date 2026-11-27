@@ -217,13 +217,20 @@ awk -v a="$SCALE0" -v b="$SCALE1" 'BEGIN{exit !(a > 0 && b >= a)}' ||
     die "need 0 < --start-scale <= --end-scale"
 
 # ---- terminal size ---------------------------------------------------------
+# tput is the only thing that asks the tty itself, so it is tried first -- but
+# it needs $TERM, and when that is missing or "dumb" it fails.  COLUMNS/LINES
+# are the next best answer and only then a guess, because guessing 80x24 on a
+# 40x12 terminal means writing past the last row, and a terminal that is asked
+# to scroll mid-animation leaves every previous frame smeared above the sprite.
 if ((COLS == 0)); then
-    if [[ -t 1 ]]; then COLS=$(tput cols 2>/dev/null || echo 80)
-    else COLS=${COLUMNS:-80}; fi
+    COLS=$(tput cols 2>/dev/null || true)
+    if ! [[ $COLS =~ ^[0-9]+$ ]] || ((COLS == 0)); then COLS=${COLUMNS:-0}; fi
+    if ! [[ $COLS =~ ^[0-9]+$ ]] || ((COLS == 0)); then COLS=80; fi
 fi
 if ((ROWS == 0)); then
-    if [[ -t 1 ]]; then ROWS=$(tput lines 2>/dev/null || echo 24)
-    else ROWS=${LINES:-24}; fi
+    ROWS=$(tput lines 2>/dev/null || true)
+    if ! [[ $ROWS =~ ^[0-9]+$ ]] || ((ROWS == 0)); then ROWS=${LINES:-0}; fi
+    if ! [[ $ROWS =~ ^[0-9]+$ ]] || ((ROWS == 0)); then ROWS=24; fi
 fi
 
 ((STATIC)) || [[ -t 1 ]] ||
@@ -325,15 +332,23 @@ LC_ALL=C awk "${COMMON[@]}" -v FRAME0=1 -v FRAME_LAST="$FRAMES" \
     -f "$here/lib/appear.awk" "${FILES[@]}" > "$stage"
 
 # Show one frame per deadline.  A frame is a run of rows ending in a marker
-# line; the marker can share its line with the frame's last row, and a row can
-# carry a trailing \x1e when awk stitched it onto the marker.
+# line; the marker can share its line with the frame's last row.
+#
+# The newline that delimits each row is a *file* artefact, not something to
+# write.  It used to be kept and printed, which cost nothing while every row
+# opened with a cursor move to column 1 -- but at the bottom-right cell a
+# written newline scrolls the screen, and scrolled frames leave the previous
+# ones smeared above the sprite (the "Act 2" trail).  Every row carries its own
+# absolute cursor move, so nothing is lost by dropping it.  Stripping the \r
+# too: the tty turns each \n into CRLF on the way in.
 exec 3< "$stage"
 f=0
 buf=""
 while IFS= read -r -u 3 line; do
     if [[ $line == *"$MARK"* ]]; then
         body=${line%%"$MARK"*}
-        [[ -n $body ]] && buf+=$body$'\n'
+        body=${body%$'\r'}
+        [[ -n $body ]] && buf+=$body
         if ((f == 0)); then now; t0=$NOW; fi   # clock starts at frame one
         f=$((f + 1))
         printf '%s' "$buf"
@@ -342,7 +357,8 @@ while IFS= read -r -u 3 line; do
             hold_until $(( t0 + f * STEP_US + f * STEP_REST / FRAMES ))
         fi
     else
-        buf+=$line$'\n'
+        line=${line%$'\r'}
+        buf+=$line
     fi
 done
 exec 3<&-
