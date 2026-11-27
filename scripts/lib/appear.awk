@@ -1,0 +1,336 @@
+# appear.awk -- render a DDLC-style "character appears" animation from a
+# truecolor .ans sprite (optionally over a .ans background).
+#
+# Both files are parsed into a cell grid (one cell = one glyph + one foreground
+# and one background colour).  Each frame is then produced from the sprite grid
+# by
+#
+#   1. resampling it around its anchor with the frame's scale  -> the sprite
+#      grows in place ("slightly bigger"),
+#   2. multiplying the sprite's palette by the frame's alpha   -> the sprite
+#      fades up out of the dark.
+#
+# An easing curve drives both, and the palette is not quantised: at the settled
+# frame every colour in the art comes out exactly as it went in.
+#
+# Invoked by scripts/appear.sh -- run that, not this.
+#
+# Inputs (-v):
+#   FRAME0, FRAME_LAST   frames to emit, 1-based
+#   FRAMES               total frames in the animation (for the curve)
+#   SCALE0, SCALE1       scale of the first frame / once settled
+#   GAMMA                fade curve exponent (<1 lifts the shadows)
+#   OFFX, OFFY           sprite position; 0 = centred / standing on the floor
+#   TCOLS, TROWS         terminal size
+#   HAS_BG, BG           whether the first input file is a background, and
+#                        its path (only used for the error message)
+#   HASKEY, KEYR/KEYG/KEYB
+#                        treat cells of that exact colour as transparent, so a
+#                        sprite drawn on a black box composites onto a
+#                        background like a DDLC png with an alpha channel
+#   PAINT_STAGE          1 = paint the background/backdrop layer
+#   STATIC               1 = no pacing, emit in one go
+#   INTERVAL             fallback pacing, seconds
+# Output: raw ANSI frames on stdout.
+
+function glen(s,   c) {
+    # byte length of the utf-8 glyph that starts s
+    if (s == "") return 1
+    c = substr(s, 1, 1)
+    if (c <= B1) return 1
+    if (c <= B2) return 2
+    if (c <= B3) return 3
+    return 4
+}
+
+function colour(r, g, b, kind,   key, id) {
+    # rgb -> palette slot; kind is "f" or "b" only to keep the two separate
+    key = kind ":" r ";" g ";" b
+    if (key in CID) return CID[key]
+    id = ++NPAL
+    CID[key] = id
+    PR[id] = r; PG[id] = g; PB[id] = b
+    return id
+}
+
+function x256(idx, kind) {
+    # 256-colour palette -> deduped rgb (our parser keeps truecolor exact)
+    if (idx < 16) {
+        r = (idx % 2) * 128; g = (int(idx / 2) % 2) * 128; b = (int(idx / 4) % 2) * 128
+    } else if (idx < 232) {
+        idx -= 16
+        r = 55 + (int(idx / 36) % 6) * 40
+        g = 55 + (int(idx / 6) % 6) * 40
+        b = 55 + (idx % 6) * 40
+    } else {
+        r = g = b = 8 + (idx - 232) * 10
+    }
+    return colour(r, g, b, kind)
+}
+
+function sagr(kind, id,   r, g, b, key) {
+    # cached SGR sequence for a palette slot
+    key = kind id SC
+    if (key in SGC) return SGC[key]
+    r = PR[id]; g = PG[id]; b = PB[id]
+    if (kind == "f") SGC[key] = ESC "[38;2;" r ";" g ";" b "m"
+    else             SGC[key] = ESC "[48;2;" r ";" g ";" b "m"
+    return SGC[key]
+}
+
+function at(row, col) {
+    if (row < 1) row = 1
+    if (col < 1) col = 1
+    return ESC "[" row ";" col "H"
+}
+
+# Parse one .ans line into the grid for layer p (0 = sprite, 1 = background).
+# A cell keeps its glyph plus the fg/bg palette slots in force at that cell, so
+# backgrounds drawn with colour-as-background work exactly like backgrounds
+# drawn with colour-as-foreground glyphs.
+function parse(text, p,   n, k, s, h, q, m, i, L, cnt, y, x, g) {
+    y = FNR
+    x = 0
+    n = split(text, seg, ESC)
+
+    for (k = 2; k <= n; k++) {
+        s = seg[k]
+        h = index(s, "m")
+        if (h == 0) continue                       # not an SGR; nothing to do
+
+        prm = substr(s, 1, h - 1)
+        glyphs = substr(s, h + 1)
+
+        if (substr(prm, 1, 5) == "[38;2") {
+            m = split(substr(prm, 7), q, ";")
+            if (m >= 3) FG = colour(q[1] + 0, q[2] + 0, q[3] + 0, "f")
+        } else if (substr(prm, 1, 5) == "[48;2") {
+            m = split(substr(prm, 7), q, ";")
+            if (m >= 3) BG = colour(q[1] + 0, q[2] + 0, q[3] + 0, "b")
+        } else if (substr(prm, 1, 5) == "[38;5") {
+            m = split(substr(prm, 6), q, ";")
+            if (m >= 1) FG = x256(q[1] + 0, "f")
+        } else if (substr(prm, 1, 5) == "[48;5") {
+            m = split(substr(prm, 6), q, ";")
+            if (m >= 1) BG = x256(q[1] + 0, "b")
+        } else if (prm == "[39") {
+            FG = 0
+        } else if (prm == "[49") {
+            BG = 0
+        } else if (prm == "[0" || prm == "[") {
+            FG = 0; BG = 0
+            ATTR = 0
+        } else if (prm ~ /^\[[0-9;]*$/) {
+            # bold/dim/italic...: remembered, applied when the cell is drawn
+            if (prm ~ /(^|\[|;)1(;|$)/ || prm == "[1") ATTR = 1
+            else if (prm ~ /(^|\[|;)2(;|$)/ || prm == "[2") ATTR = 2
+            else if (prm ~ /(^|\[|;)3(;|$)/ || prm == "[3") ATTR = 3
+        }
+
+        if (glyphs == "") continue
+
+        L = glen(glyphs)
+        cnt = length(glyphs) / L
+        for (i = 0; i < cnt; i++) {
+            x++
+            g = substr(glyphs, i * L + 1, L)
+            GL[y, x, p] = g
+            GF[y, x, p] = FG
+            GB[y, x, p] = BG
+            GA[y, x, p] = ATTR
+        }
+    }
+
+    if (x > W[p]) W[p] = x
+    if (y > H[p]) H[p] = y
+}
+
+BEGIN {
+    ESC = sprintf("%c", 27)
+    SC = "\034"                       # separator for cache keys
+    B1 = sprintf("%c", 127)
+    B2 = sprintf("%c", 223)
+    B3 = sprintf("%c", 239)
+
+    FRAMES      = FRAMES + 0
+    FRAME0      = FRAME0 + 0
+    FRAME_LAST  = FRAME_LAST + 0
+    SCALE0      = SCALE0 + 0
+    SCALE1      = SCALE1 + 0
+    GAMMA       = GAMMA + 0
+    OFFX        = OFFX + 0
+    OFFY        = OFFY + 0
+    TCOLS       = TCOLS + 0
+    TROWS       = TROWS + 0
+    HAS_BG      = HAS_BG + 0
+    PAINT_STAGE = PAINT_STAGE + 0
+    STATIC      = STATIC + 0
+    HASKEY      = HASKEY + 0
+    KEYR        = KEYR + 0
+    KEYG        = KEYG + 0
+    KEYB        = KEYB + 0
+
+    if (FRAMES < 1) FRAMES = 1
+    if (FRAME0 < 1) FRAME0 = 1
+    if (FRAME_LAST < FRAME0) FRAME_LAST = FRAME0
+    if (GAMMA <= 0) GAMMA = 1
+    if (SCALE0 <= 0) SCALE0 = 1
+    if (SCALE1 <= 0) SCALE1 = 1
+
+    NPAL = 0; FI = 0; FG = 0; BG = 0; ATTR = 0
+    W[0] = 0; H[0] = 0; W[1] = 0; H[1] = 0
+}
+
+FNR == 1 { FI++ }
+
+{
+    # the sprite is the last file; a background, when given, comes first
+    parse($0, (HAS_BG && FI == 1) ? 1 : 0)
+}
+
+END {
+    if (H[0] == 0 || W[0] == 0) {
+        print "appear.awk: no .ans cells found in " BG > "/dev/stderr"
+        exit 1
+    }
+
+    h = H[0]; w = W[0]
+
+    # ---- where the sprite stands
+    if (OFFX <= 0) OFFX = (TCOLS > w) ? int((TCOLS - w) / 2) + 1 : 1
+    if (OFFY <= 0) OFFY = (TROWS > h + 1) ? TROWS - h - 1 : 1
+
+    # ---- the stage layer, as one block of output (it never changes)
+    if (PAINT_STAGE) {
+        if (HAS_BG) {
+            for (y = 1; y <= H[1]; y++) {
+                if (TROWS > 0 && y > TROWS) break     # never write past the
+                out = at(y, 1)                        # bottom: it would scroll
+                cf = 0; cb = 0; ca = 0
+                for (x = 1; x <= W[1]; x++) {
+                    if (TCOLS > 0 && x > TCOLS) break  # nor past the right edge
+                    if (!((y, x, 1) in GL)) { out = out " "; continue }
+                    g = GL[y, x, 1]
+                    if (GF[y, x, 1] != cf) {
+                        if (GF[y, x, 1]) out = out sagr("f", GF[y, x, 1])
+                        else out = out ESC "[39m"
+                        cf = GF[y, x, 1]
+                    }
+                    if (GB[y, x, 1] != cb) {
+                        if (GB[y, x, 1]) out = out sagr("b", GB[y, x, 1])
+                        else out = out ESC "[49m"
+                        cb = GB[y, x, 1]
+                    }
+                    if (GA[y, x, 1] != ca) {
+                        out = out ESC "[0m" (GA[y, x, 1] ? ESC "[" GA[y, x, 1] "m" : "")
+                        ca = GA[y, x, 1]; cf = -2; cb = -2
+                        if (GF[y, x, 1]) out = out sagr("f", GF[y, x, 1])
+                        else out = out ESC "[39m"
+                        cf = GF[y, x, 1]
+                        if (GB[y, x, 1]) out = out sagr("b", GB[y, x, 1])
+                        else out = out ESC "[49m"
+                        cb = GB[y, x, 1]
+                    }
+                    out = out ((g == "") ? " " : g)
+                }
+                STAGE = STAGE out ESC "[0m"
+            }
+        } else {
+            # no background: give the sprite a black box to stand in, sized to
+            # its own art, which is how these sprites are drawn anyway
+            pad = w + 2
+            if (TCOLS > 0 && OFFX + pad - 1 > TCOLS) pad = TCOLS - OFFX + 1
+            if (pad < 1) pad = 1
+            ymax = h + 1
+            if (TROWS > 0 && OFFY + ymax > TROWS) ymax = TROWS - OFFY
+            for (y = 0; y <= ymax; y++)
+                STAGE = STAGE at(y + OFFY - 1, OFFX) ESC "[48;2;0;0;0m" \
+                        sprintf("%*s", pad, "") ESC "[0m"
+        }
+    }
+
+    # ---- animation curve
+    for (f = FRAME0; f <= FRAME_LAST; f++) {
+        t = f / FRAMES
+        alpha = t ^ GAMMA
+        e = 1 - (1 - t) * (1 - t)             # ease-out: settles, no snap
+        sc = SCALE0 + (SCALE1 - SCALE0) * e
+
+        FB = (f == FRAME0) ? STAGE : ""
+
+        # ---- sprite palette, dimmed by this frame's alpha
+        for (c = 1; c <= NPAL; c++)
+            DIMF[c] = ESC "[38;2;" int(PR[c] * alpha + 0.5) ";" \
+                              int(PG[c] * alpha + 0.5) ";" \
+                              int(PB[c] * alpha + 0.5) "m"
+
+        # ---- dest cell -> source cell.
+        # Anchored at the feet and horizontally centred, like a sprite standing
+        # on the same spot: growing makes her grow upwards, not crop her shoes.
+        cy = h
+        cx = (w + 1) / 2
+        for (y = 1; y <= h; y++) SY[y] = int(cy + (y - cy) / sc + 0.5)
+        for (x = 1; x <= w; x++) SX[x] = int(cx + (x - cx) / sc + 0.5)
+
+        # ---- sprite layer
+        for (y = 1; y <= h; y++) {
+            if (TROWS > 0 && y + OFFY - 1 > TROWS) break
+            sy = SY[y]
+            out = ""
+            cf = 0; cb = 0; ca = 0
+            for (x = 1; x <= w; x++) {
+                if (TCOLS > 0 && x + OFFX - 1 > TCOLS) break
+                sx = SX[x]
+                if (sy < 1 || sy > h || sx < 1 || sx > w || !((sy, sx, 0) in GL)) {
+                    out = out " "
+                    continue
+                }
+                g = GL[sy, sx, 0]
+                if (g == " ") {
+                    # transparent: let the stage show through
+                    out = out " "
+                    continue
+                }
+
+                if (HASKEY && GF[sy, sx, 0] != 0 &&
+                    PR[GF[sy, sx, 0]] == KEYR &&
+                    PG[GF[sy, sx, 0]] == KEYG &&
+                    PB[GF[sy, sx, 0]] == KEYB) {
+                    out = out " "           # alpha: leave the stage showing
+                    continue
+                }
+
+                if (GA[sy, sx, 0] != ca) {
+                    out = out ESC "[0m" (GA[sy, sx, 0] ? ESC "[" GA[sy, sx, 0] "m" : "")
+                    ca = GA[sy, sx, 0]; cf = -2; cb = -2
+                }
+                if (GF[sy, sx, 0] != cf) {
+                    if (GF[sy, sx, 0]) out = out DIMF[GF[sy, sx, 0]]
+                    else out = out ESC "[39m"
+                    cf = GF[sy, sx, 0]
+                }
+                if (GB[sy, sx, 0] != cb) {
+                    if (GB[sy, sx, 0]) {
+                        # backgrounds are not faded: they are under the sprite,
+                        # and fading them would dim the stage too
+                        out = out sagr("b", GB[sy, sx, 0])
+                    } else out = out ESC "[49m"
+                    cb = GB[sy, sx, 0]
+                }
+                out = out g
+            }
+            FB = FB at(y + OFFY - 1, OFFX) out ESC "[0m"
+        }
+
+        FK[++NF] = FB
+    }
+
+    # ---- emit
+    for (i = 1; i <= NF; i++) {
+        printf "%s", FK[i]
+        fflush()
+        if (!STATIC && i < NF) {
+            system("sleep " INTERVAL)
+        }
+    }
+}
