@@ -89,6 +89,36 @@ function iskey(y, x, p,   f, b) {
     return 0
 }
 
+function opaque(sy, sx) {
+    if (sy < 1 || sy > h || sx < 1 || sx > w) return 0
+    if (!((sy, sx, 0) in GL)) return 0
+    if (GL[sy, sx, 0] == " ") return 0
+    if (HASKEY && ((sy, sx) in KEYT)) return 0
+    return 1
+}
+
+# Emit whatever SGR changes a cell needs, and report the state it leaves in
+# SGRC[1..3] (fg, bg, attr) so the caller can carry it to the next cell.
+function cellSGR(sy, sx, cf, cb, ca,   o, f, b, a) {
+    o = ""
+    f = GF[sy, sx, 0]; b = GB[sy, sx, 0]; a = GA[sy, sx, 0]
+    if (a != ca) {
+        o = o ESC "[0m" (a ? ESC "[" a "m" : "")
+        cf = -2; cb = -2
+    }
+    if (f != cf) {
+        o = o ((f == 0) ? ESC "[39m" : DIMF[f])
+        cf = f
+    }
+    if (b != cb) {
+        # sprite backgrounds are not faded: the stage under her is not dimmed
+        o = o ((b == 0) ? ESC "[49m" : sagr("b", b))
+        cb = b
+    }
+    SGRC[1] = cf; SGRC[2] = cb; SGRC[3] = a
+    return o
+}
+
 function at(row, col) {
     if (row < 1) row = 1
     if (col < 1) col = 1
@@ -321,50 +351,31 @@ END {
         for (x = 1; x <= w; x++) SX[x] = int(cx + (x - cx) / sc + 0.5)
 
         # ---- sprite layer
+        # Transparent cells are skipped with a cursor move, never painted.  A
+        # painted " " carries the current SGR with it, so writing spaces would
+        # smear the last sprite colour (usually the box's black) across the
+        # stage -- which is exactly what a black box over a background is.
         for (y = 1; y <= h; y++) {
             if (TROWS > 0 && y + OFFY - 1 > TROWS) break
             sy = SY[y]
             out = ""
-            cf = 0; cb = 0; ca = 0
-            for (x = 1; x <= w; x++) {
-                if (TCOLS > 0 && x + OFFX - 1 > TCOLS) break
-                sx = SX[x]
-                if (sy < 1 || sy > h || sx < 1 || sx > w || !((sy, sx, 0) in GL)) {
-                    out = out " "
-                    continue
-                }
-                g = GL[sy, sx, 0]
-                if (g == " ") {
-                    # transparent: let the stage show through
-                    out = out " "
-                    continue
-                }
+            x = 1
+            while (x <= w) {
+                if (!opaque(sy, SX[x])) { x++; continue }   # skip the gap
 
-                if (HASKEY && ((sy, sx) in KEYT)) {
-                    out = out " "           # alpha: leave the stage showing
-                    continue
-                }
 
-                if (GA[sy, sx, 0] != ca) {
-                    out = out ESC "[0m" (GA[sy, sx, 0] ? ESC "[" GA[sy, sx, 0] "m" : "")
-                    ca = GA[sy, sx, 0]; cf = -2; cb = -2
+                # start of an opaque run: jump there instead of painting over
+                out = out at(y + OFFY - 1, x + OFFX - 1)
+                cf = 0; cb = 0; ca = 0
+                while (x <= w && opaque(sy, SX[x])) {
+                    sx = SX[x]
+                    out = out cellSGR(sy, sx, cf, cb, ca)
+                    cf = SGRC[1]; cb = SGRC[2]; ca = SGRC[3]
+                    out = out GL[sy, sx, 0]
+                    x++
                 }
-                if (GF[sy, sx, 0] != cf) {
-                    if (GF[sy, sx, 0]) out = out DIMF[GF[sy, sx, 0]]
-                    else out = out ESC "[39m"
-                    cf = GF[sy, sx, 0]
-                }
-                if (GB[sy, sx, 0] != cb) {
-                    if (GB[sy, sx, 0]) {
-                        # backgrounds are not faded: they are under the sprite,
-                        # and fading them would dim the stage too
-                        out = out sagr("b", GB[sy, sx, 0])
-                    } else out = out ESC "[49m"
-                    cb = GB[sy, sx, 0]
-                }
-                out = out g
             }
-            FB = FB at(y + OFFY - 1, OFFX) out ESC "[0m"
+            if (out != "") FB = FB out ESC "[0m"
         }
 
         FK[++NF] = FB

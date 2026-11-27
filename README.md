@@ -44,6 +44,11 @@ detail). So keying is a flood fill from the border rather than a blunt "delete
 every black cell": `--key-flood` (the default over a background) keeps interior
 dark pixels, `--key-all` is the blunt chroma key, `--key none` keeps the box.
 
+Transparent cells are skipped with a cursor move, never painted: a printed
+`" "` still carries the active SGR sequence, and would smear the sprite's last
+colour (the box's black) across the stage -- the classic "why is there a black
+rectangle" terminal bug.
+
 The box does not have to be in the art at all -- it is only ever the fallback,
 and `--no-clear` keys it away too, so a scene can draw its own backdrop and the
 sprite just composites on top of it.
