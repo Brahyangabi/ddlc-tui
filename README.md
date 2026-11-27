@@ -35,8 +35,18 @@ are `0.94` → `1.06` over 24 frames at 30fps (~0.8s), which reads as "slightly
 bigger" rather than a zoom effect.
 
 `--bg` composites her over a background `.ans`. The black box the sprite art is
-drawn on then stands in for the alpha channel of DDLC's pngs: cells of the key
-colour (`--key`, black by default) are skipped so the stage shows through.
+drawn on then stands in for the alpha channel of DDLC's pngs, so it can be
+transparent (`--key`, black by default). 76% of the test sprite's cells are
+plain black -- it is a full rectangle of it, like a png with a black background
+-- and 2236 of those 2244 cells touch the edge of the art, so they are safe to
+drop. The other 8 sit *inside* her silhouette (gaps between hair strands, eye
+detail). So keying is a flood fill from the border rather than a blunt "delete
+every black cell": `--key-flood` (the default over a background) keeps interior
+dark pixels, `--key-all` is the blunt chroma key, `--key none` keeps the box.
+
+The box does not have to be in the art at all -- it is only ever the fallback,
+and `--no-clear` keys it away too, so a scene can draw its own backdrop and the
+sprite just composites on top of it.
 
 Implementation is `scripts/appear.sh` (argument handling, timing, cursor
 hygiene) plus `scripts/lib/appear.awk` (parses the `.ans` into a cell grid, then

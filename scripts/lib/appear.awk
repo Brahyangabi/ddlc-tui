@@ -24,10 +24,14 @@
 #   TCOLS, TROWS         terminal size
 #   HAS_BG, BG           whether the first input file is a background, and
 #                        its path (only used for the error message)
-#   HASKEY, KEYR/KEYG/KEYB
-#                        treat cells of that exact colour as transparent, so a
-#                        sprite drawn on a black box composites onto a
-#                        background like a DDLC png with an alpha channel
+#   HASKEY, KEYR/KEYG/KEYB, KEYFLOOD
+#                        treat cells of that colour as transparent, so a sprite
+#                        drawn on a black box composites onto a background like
+#                        a DDLC png with an alpha channel.  KEYFLOOD=1 only
+#                        keys the key-coloured region *connected to the edge*
+#                        (magic wand), which leaves dark pixels inside the art
+#                        alone -- these sprites have real black cells in the
+#                        gaps of her hair
 #   PAINT_STAGE          1 = paint the background/backdrop layer
 #   STATIC               1 = no pacing, emit in one go
 #   INTERVAL             fallback pacing, seconds
@@ -76,6 +80,13 @@ function sagr(kind, id,   r, g, b, key) {
     if (kind == "f") SGC[key] = ESC "[38;2;" r ";" g ";" b "m"
     else             SGC[key] = ESC "[48;2;" r ";" g ";" b "m"
     return SGC[key]
+}
+
+function iskey(y, x, p,   f, b) {
+    f = GF[y, x, p]; b = GB[y, x, p]
+    if (f && PR[f] == KEYR && PG[f] == KEYG && PB[f] == KEYB) return 1
+    if (b && PR[b] == KEYR && PG[b] == KEYG && PB[b] == KEYB) return 1
+    return 0
 }
 
 function at(row, col) {
@@ -166,6 +177,7 @@ BEGIN {
     PAINT_STAGE = PAINT_STAGE + 0
     STATIC      = STATIC + 0
     HASKEY      = HASKEY + 0
+    KEYFLOOD    = KEYFLOOD + 0
     KEYR        = KEYR + 0
     KEYG        = KEYG + 0
     KEYB        = KEYB + 0
@@ -177,6 +189,8 @@ BEGIN {
     if (SCALE0 <= 0) SCALE0 = 1
     if (SCALE1 <= 0) SCALE1 = 1
 
+    DY[0] = -1; DX[0] = 0; DY[1] = 1; DX[1] = 0
+    DY[2] = 0; DX[2] = -1; DY[3] = 0; DX[3] = 1
     NPAL = 0; FI = 0; FG = 0; BG = 0; ATTR = 0
     W[0] = 0; H[0] = 0; W[1] = 0; H[1] = 0
 }
@@ -195,6 +209,40 @@ END {
     }
 
     h = H[0]; w = W[0]
+
+    # ---- transparency (alpha) map
+    # KEYFLOOD: seed from the border and grow through key-coloured cells only,
+    # so background black around the character disappears while black inside
+    # her silhouette (gaps between hair strands, eye detail) is kept.
+    if (HASKEY) {
+        if (KEYFLOOD) {
+            nq = 0
+            for (y = 1; y <= h; y++)
+                for (x = 1; x <= w; x++) {
+                    if (!((y, x, 0) in GL) || !iskey(y, x, 0)) continue
+                    if (y == 1 || y == h || x == 1 || x == w) {
+                        KEYT[y, x] = 1
+                        QY[++nq] = y; QX[nq] = x
+                    }
+                }
+            for (head = 1; head <= nq; head++) {
+                y = QY[head]; x = QX[head]
+                for (d = 0; d < 4; d++) {
+                    ny = y + DY[d]; nx = x + DX[d]
+                    if (ny < 1 || ny > h || nx < 1 || nx > w) continue
+                    if ((ny, nx) in KEYT) continue
+                    if (!((ny, nx, 0) in GL) || !iskey(ny, nx, 0)) continue
+                    KEYT[ny, nx] = 1
+                    QY[++nq] = ny; QX[nq] = nx
+                }
+            }
+        } else {
+            # classic chroma key: every cell of that colour, holes included
+            for (y = 1; y <= h; y++)
+                for (x = 1; x <= w; x++)
+                    if (((y, x, 0) in GL) && iskey(y, x, 0)) KEYT[y, x] = 1
+        }
+    }
 
     # ---- where the sprite stands
     if (OFFX <= 0) OFFX = (TCOLS > w) ? int((TCOLS - w) / 2) + 1 : 1
@@ -235,9 +283,9 @@ END {
                 }
                 STAGE = STAGE out ESC "[0m"
             }
-        } else {
-            # no background: give the sprite a black box to stand in, sized to
-            # its own art, which is how these sprites are drawn anyway
+        } else if (!HASKEY) {
+            # no background and no keying: give the sprite a black box to
+            # stand in, sized to its own art, which is how these are drawn
             pad = w + 2
             if (TCOLS > 0 && OFFX + pad - 1 > TCOLS) pad = TCOLS - OFFX + 1
             if (pad < 1) pad = 1
@@ -292,10 +340,7 @@ END {
                     continue
                 }
 
-                if (HASKEY && GF[sy, sx, 0] != 0 &&
-                    PR[GF[sy, sx, 0]] == KEYR &&
-                    PG[GF[sy, sx, 0]] == KEYG &&
-                    PB[GF[sy, sx, 0]] == KEYB) {
+                if (HASKEY && ((sy, sx) in KEYT)) {
                     out = out " "           # alpha: leave the stage showing
                     continue
                 }

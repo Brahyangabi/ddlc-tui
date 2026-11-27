@@ -19,10 +19,14 @@
 # Options:
 #   -f, --file PATH      .ans sprite                       (default: test sprite)
 #       --bg PATH        .ans background to appear in front of
-#       --key HEX        colour treated as transparent.  Default 000000 over a
-#                        background -- the black box these sprites are drawn on
-#                        stands in for the alpha channel of DDLC's pngs -- and
-#                        off without one ("none" always keeps it).
+#       --key HEX        colour treated as transparent, standing in for the alpha
+#                        channel of DDLC's pngs.  Default 000000 (the black box
+#                        these sprites are drawn on) whenever the sprite is put
+#                        over anything; "none" turns keying off entirely.
+#       --key-flood      only key the key-coloured region connected to the edge
+#                        of the art (default when a background is given: these
+#                        sprites have real black pixels inside her hair).
+#       --key-all        key every cell of that colour, holes included.
 #   -s, --start-scale N  scale on the first frame          (default 0.94)
 #   -e, --end-scale N    scale once settled                (default 1.06)
 #   -n, --frames N       number of frames                  (default 24)
@@ -64,6 +68,7 @@ COLS=0
 ROWS=0
 HOLD=0.8
 KEY=""
+FLOOD=""          # "" = decide from the other options
 STATIC=0
 CLEAR=1
 
@@ -87,6 +92,8 @@ while (($#)); do
         -f|--file)        SPRITE=${2?}; shift 2 ;;
         --bg)             BG=${2?}; shift 2 ;;
         --key)            KEY=${2?}; shift 2 ;;
+        --key-flood)      FLOOD=1; shift ;;
+        --key-all)        FLOOD=0; shift ;;
         -s|--start-scale) SCALE0=${2?}; shift 2 ;;
         -e|--end-scale)   SCALE1=${2?}; shift 2 ;;
         -n|--frames)      FRAMES=${2?}; shift 2 ;;
@@ -142,10 +149,16 @@ COMMON=(
 if [[ -z $KEY ]]; then
     if [[ -n $BG ]]; then KEY=000000; else KEY=none; fi
 fi
+# a backdrop box is what a sprite fades into when it has nothing to stand on;
+# keying it away is only meaningful when something is underneath
+if [[ $KEY == none ]] && ((CLEAR == 0)); then
+    KEY=000000
+fi
+[[ -z $FLOOD ]] && { [[ -n $BG ]] && FLOOD=1 || FLOOD=0; }
 if [[ $KEY != none ]]; then
     KEY=${KEY#\#}
     [[ $KEY =~ ^[0-9a-fA-F]{6}$ ]] || die "--key wants RRGGBB or none, got '$KEY'"
-    COMMON+=(-v HASKEY=1
+    COMMON+=(-v HASKEY=1 -v KEYFLOOD="$FLOOD"
              -v KEYR=$((16#${KEY:0:2}))
              -v KEYG=$((16#${KEY:2:2}))
              -v KEYB=$((16#${KEY:4:2})))
