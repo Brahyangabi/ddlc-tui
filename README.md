@@ -34,6 +34,14 @@ grows upward from her spot instead of sliding or cropping her shoes. Defaults
 are `0.94` → `1.06` over 24 frames at 30fps (~0.8s), which reads as "slightly
 bigger" rather than a zoom effect.
 
+Speed has two separate knobs: `--speed` multiplies playback (`--speed 2` halves
+the time), and `--duration` says how long the whole appear should take whatever
+the frame count is (`--duration 0.15 -n 12`). Both only change *when* frames are
+shown, never how many are drawn -- the frames are rendered up front into a
+staging file and then shown on an absolute clock, so a short snappy appear can
+use 60fps+ without the renderer falling behind. Measured: 10 frames at 60fps
+lands at 151ms against a 167ms budget, `--speed 2` at 76ms against 83ms.
+
 `--bg` composites her over a background `.ans`. The black box the sprite art is
 drawn on then stands in for the alpha channel of DDLC's pngs, so it can be
 transparent (`--key`, black by default). 76% of the test sprite's cells are

@@ -33,8 +33,11 @@
 #                        alone -- these sprites have real black cells in the
 #                        gaps of her hair
 #   PAINT_STAGE          1 = paint the background/backdrop layer
-#   STATIC               1 = no pacing, emit in one go
-#   INTERVAL             fallback pacing, seconds
+#   PAINT_FIRST          1 = and attach it to frame 1 (only the run that owns
+#                        the animation's first frame should set this)
+#   STATIC               1 = emit everything in one go (no pacing here at all)
+#   SEP                  1 = terminate each frame with a record separator, so a
+#                        single run can stream every frame to a pacer
 # Output: raw ANSI frames on stdout.
 
 function glen(s,   c) {
@@ -117,6 +120,55 @@ function cellSGR(sy, sx, cf, cb, ca,   o, f, b, a) {
     }
     SGRC[1] = cf; SGRC[2] = cb; SGRC[3] = a
     return o
+}
+
+
+# Build the stage (background .ans, or the black backdrop) as one block of
+# output.  All state is local: this must not touch y/x/out/cf/cb/ca of the
+# caller.
+function buildstage(   s, y, x, g, out, cf, cb, ca, pad, ymax) {
+    s = ""
+    if (HAS_BG) {
+        for (y = 1; y <= H[1]; y++) {
+            if (TROWS > 0 && y > TROWS) break      # never write past the
+            out = at(y, 1)                        # bottom: it would scroll
+            cf = 0; cb = 0; ca = 0
+            for (x = 1; x <= W[1]; x++) {
+                if (TCOLS > 0 && x > TCOLS) break  # nor past the right edge
+                if (!((y, x, 1) in GL)) { out = out " "; continue }
+                g = GL[y, x, 1]
+                if (GF[y, x, 1] != cf) {
+                    out = out (GF[y, x, 1] ? sagr("f", GF[y, x, 1]) : ESC "[39m")
+                    cf = GF[y, x, 1]
+                }
+                if (GB[y, x, 1] != cb) {
+                    out = out (GB[y, x, 1] ? sagr("b", GB[y, x, 1]) : ESC "[49m")
+                    cb = GB[y, x, 1]
+                }
+                if (GA[y, x, 1] != ca) {
+                    ca = GA[y, x, 1]
+                    out = out ESC "[0m" (ca ? ESC "[" ca "m" : "")
+                    cf = -2; cb = -2
+                    out = out (cf != 0 ? "" : "")
+                    cb = -2
+                }
+                out = out ((g == "") ? " " : g)
+            }
+            s = s out ESC "[0m"
+        }
+    } else if (!HASKEY) {
+        # no background and no keying: give the sprite a black box to stand in,
+        # sized to its own art, which is how these sprites are drawn anyway
+        pad = w + 2
+        if (TCOLS > 0 && OFFX + pad - 1 > TCOLS) pad = TCOLS - OFFX + 1
+        if (pad < 1) pad = 1
+        ymax = h + 1
+        if (TROWS > 0 && OFFY + ymax > TROWS) ymax = TROWS - OFFY
+        for (y = 0; y <= ymax; y++)
+            s = s at(y + OFFY - 1, OFFX) ESC "[48;2;0;0;0m" \
+                sprintf("%*s", pad, "") ESC "[0m"
+    }
+    return s
 }
 
 function at(row, col) {
@@ -206,6 +258,8 @@ BEGIN {
     HAS_BG      = HAS_BG + 0
     PAINT_STAGE = PAINT_STAGE + 0
     STATIC      = STATIC + 0
+    SEP         = SEP + 0
+    PAINT_FIRST = PAINT_FIRST + 0
     HASKEY      = HASKEY + 0
     KEYFLOOD    = KEYFLOOD + 0
     KEYR        = KEYR + 0
@@ -278,54 +332,11 @@ END {
     if (OFFX <= 0) OFFX = (TCOLS > w) ? int((TCOLS - w) / 2) + 1 : 1
     if (OFFY <= 0) OFFY = (TROWS > h + 1) ? TROWS - h - 1 : 1
 
-    # ---- the stage layer, as one block of output (it never changes)
-    if (PAINT_STAGE) {
-        if (HAS_BG) {
-            for (y = 1; y <= H[1]; y++) {
-                if (TROWS > 0 && y > TROWS) break     # never write past the
-                out = at(y, 1)                        # bottom: it would scroll
-                cf = 0; cb = 0; ca = 0
-                for (x = 1; x <= W[1]; x++) {
-                    if (TCOLS > 0 && x > TCOLS) break  # nor past the right edge
-                    if (!((y, x, 1) in GL)) { out = out " "; continue }
-                    g = GL[y, x, 1]
-                    if (GF[y, x, 1] != cf) {
-                        if (GF[y, x, 1]) out = out sagr("f", GF[y, x, 1])
-                        else out = out ESC "[39m"
-                        cf = GF[y, x, 1]
-                    }
-                    if (GB[y, x, 1] != cb) {
-                        if (GB[y, x, 1]) out = out sagr("b", GB[y, x, 1])
-                        else out = out ESC "[49m"
-                        cb = GB[y, x, 1]
-                    }
-                    if (GA[y, x, 1] != ca) {
-                        out = out ESC "[0m" (GA[y, x, 1] ? ESC "[" GA[y, x, 1] "m" : "")
-                        ca = GA[y, x, 1]; cf = -2; cb = -2
-                        if (GF[y, x, 1]) out = out sagr("f", GF[y, x, 1])
-                        else out = out ESC "[39m"
-                        cf = GF[y, x, 1]
-                        if (GB[y, x, 1]) out = out sagr("b", GB[y, x, 1])
-                        else out = out ESC "[49m"
-                        cb = GB[y, x, 1]
-                    }
-                    out = out ((g == "") ? " " : g)
-                }
-                STAGE = STAGE out ESC "[0m"
-            }
-        } else if (!HASKEY) {
-            # no background and no keying: give the sprite a black box to
-            # stand in, sized to its own art, which is how these are drawn
-            pad = w + 2
-            if (TCOLS > 0 && OFFX + pad - 1 > TCOLS) pad = TCOLS - OFFX + 1
-            if (pad < 1) pad = 1
-            ymax = h + 1
-            if (TROWS > 0 && OFFY + ymax > TROWS) ymax = TROWS - OFFY
-            for (y = 0; y <= ymax; y++)
-                STAGE = STAGE at(y + OFFY - 1, OFFX) ESC "[48;2;0;0;0m" \
-                        sprintf("%*s", pad, "") ESC "[0m"
-        }
-    }
+    # ---- the stage layer: built once, painted on the frame that opens the
+    # animation (see PAINT_FIRST).  It lives in its own function because it
+    # walks the same y/x/out names as the sprite renderer: sharing them here
+    # silently corrupted the first sprite row.
+    STAGE = buildstage()
 
     # ---- animation curve
     for (f = FRAME0; f <= FRAME_LAST; f++) {
@@ -334,7 +345,10 @@ END {
         e = 1 - (1 - t) * (1 - t)             # ease-out: settles, no snap
         sc = SCALE0 + (SCALE1 - SCALE0) * e
 
-        FB = (f == FRAME0) ? STAGE : ""
+        # the stage belongs to the animation's first frame, not to whichever
+        # frame this run happens to start at (a 10-frame pop-in still needs its
+        # background painted once)
+        FB = (PAINT_STAGE && PAINT_FIRST && f == FRAME0) ? STAGE : ""
 
         # ---- sprite palette, dimmed by this frame's alpha
         for (c = 1; c <= NPAL; c++)
@@ -360,11 +374,13 @@ END {
             sy = SY[y]
             out = ""
             x = 1
+            xs = 0
             while (x <= w) {
                 if (!opaque(sy, SX[x])) { x++; continue }   # skip the gap
 
 
                 # start of an opaque run: jump there instead of painting over
+                if (!xs) xs = x + OFFX - 1
                 out = out at(y + OFFY - 1, x + OFFX - 1)
                 cf = 0; cb = 0; ca = 0
                 while (x <= w && opaque(sy, SX[x])) {
@@ -375,18 +391,33 @@ END {
                     x++
                 }
             }
-            if (out != "") FB = FB out ESC "[0m"
+            YR[f, y] = out ESC "[0m"
+            XS[f, y] = out
+            X0[f, y] = xs ? xs : OFFX
+            ROWS_OF[f] = y
         }
-
-        FK[++NF] = FB
+        NFR = f
     }
 
-    # ---- emit
-    for (i = 1; i <= NF; i++) {
-        printf "%s", FK[i]
-        fflush()
-        if (!STATIC && i < NF) {
-            system("sleep " INTERVAL)
+    # ---- emit.  Pacing belongs to the caller: a sleep per frame from in here
+    # costs a fork and drifts, and it is the wrong unit for a 4ms frame anyway.
+    # One line per terminal row, one marker line per frame.  Line-delimited
+    # output matters: bash's `read` buffers by newline, but has to read a
+    # custom -d delimiter one byte at a time, which turns a 25KB frame into
+    # ~25K syscalls and makes fast animations run slow.
+    RSCH = sprintf("%c", 30)
+    for (f = FRAME0; f <= FRAME_LAST; f++) {
+        # the stage goes first: it is the layer everything else sits on
+        if (PAINT_STAGE && PAINT_FIRST && f == FRAME0) {
+            if (SEP) printf "%s", STAGE
+            else     printf "%s", STAGE
         }
+        for (y = 1; y <= ROWS_OF[f]; y++) {
+            # the row already opens with its own cursor move
+            if (SEP) printf "%s\n", XS[f, y]
+            else     printf "%s\n", YR[f, y]
+        }
+        if (SEP) printf "%s\n", RSCH
+        fflush()
     }
 }

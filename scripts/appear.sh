@@ -14,7 +14,8 @@
 # Usage:
 #   scripts/appear.sh                          # test sprite, default look
 #   scripts/appear.sh -f sprites/yuri/act-1/x.ans --bg bgs/classroom.ans
-#   scripts/appear.sh -e 1.12 -n 30 --fps 60   # stronger zoom, smoother
+#   scripts/appear.sh -e 1 -n 10 --speed 2.5   # quick little pop-in
+#   scripts/appear.sh --duration 0.25 -n 15    # 15 frames in a quarter second
 #
 # Options:
 #   -f, --file PATH      .ans sprite                       (default: test sprite)
@@ -31,12 +32,18 @@
 #   -e, --end-scale N    scale once settled                (default 1.06)
 #   -n, --frames N       number of frames                  (default 24)
 #       --fps N          frames per second                 (default 30)
+#       --speed N        playback multiplier: 2 is twice as fast, 0.5 half
+#                        (default 1)
+#       --duration SEC   make the whole appear take SEC seconds, whatever
+#                        --frames and --fps say; overrides --speed
 #   -g, --gamma N        fade curve; <1 lifts the shadows (default 0.8)
 #   -x, --x COL          left column for the sprite        (default: centred)
 #   -y, --y ROW          top row for the sprite            (default: bottom)
 #       --cols N         act as if the terminal is N wide   (default: query)
 #       --rows N         act as if the terminal is N tall   (default: query)
-#       --hold SEC       keep the settled frame up          (default: 0.8)
+#       --hold SEC       keep the settled frame up after the animation
+#                        (default 0.4, and 0 exits as soon as it settles: in
+#                        game the frame stays put by itself)
 #       --static         draw only the settled frame
 #       --no-clear       don't clear the screen first
 #   -h, --help
@@ -66,7 +73,9 @@ OFFX=0
 OFFY=0
 COLS=0
 ROWS=0
-HOLD=0.8
+HOLD=0.4
+SPEED=1
+DURATION=""
 KEY=""
 FLOOD=""          # "" = decide from the other options
 STATIC=0
@@ -98,6 +107,8 @@ while (($#)); do
         -e|--end-scale)   SCALE1=${2?}; shift 2 ;;
         -n|--frames)      FRAMES=${2?}; shift 2 ;;
         --fps)            FPS=${2?}; shift 2 ;;
+        --speed)          SPEED=${2?}; shift 2 ;;
+        --duration)       DURATION=${2?}; shift 2 ;;
         -g|--gamma)       GAMMA=${2?}; shift 2 ;;
         -x|--x)           OFFX=${2?}; shift 2 ;;
         -y|--y)           OFFY=${2?}; shift 2 ;;
@@ -116,6 +127,11 @@ done
 [[ $SCALE0 =~ ^[0-9]*\.?[0-9]+$ && $SCALE1 =~ ^[0-9]*\.?[0-9]+$ ]] ||
     die "--start-scale/--end-scale must be numbers"
 [[ $GAMMA =~ ^[0-9]*\.?[0-9]+$ ]] || die "--gamma must be a number"
+[[ $SPEED =~ ^[0-9]*\.?[0-9]+$ ]] || die "--speed must be a number"
+[[ -z $DURATION || $DURATION =~ ^[0-9]*\.?[0-9]+$ ]] ||
+    die "--duration must be a number of seconds"
+awk -v s="$SPEED" 'BEGIN{exit !(s > 0)}' || die "--speed must be greater than 0"
+awk -v d="${DURATION:-1}" 'BEGIN{exit !(d > 0)}' || die "--duration must be greater than 0"
 for v in FRAMES FPS OFFX OFFY COLS ROWS; do
     [[ ${!v} =~ ^[0-9]+$ ]] || die "bad number: ${!v}"
 done
@@ -198,29 +214,62 @@ hold_until() {
 }
 
 if ((STATIC)); then
+    # a still is the settled frame, stage included
     LC_ALL=C awk "${COMMON[@]}" -v FRAME0="$FRAMES" -v FRAME_LAST="$FRAMES" \
-        -v STATIC=1 -v PAINT_STAGE=1 -v INTERVAL=0 \
+        -v STATIC=1 -v PAINT_STAGE=1 -v PAINT_FIRST=1 \
         -f "$here/lib/appear.awk" "${FILES[@]}"
     exit 0
 fi
 
-# Render and show one frame at a time.  Parsing+rendering a frame is ~12ms, so
-# a shell round-trip per frame costs nothing, and it means the terminal never
-# has to swallow the whole animation at once.
-#
-# Frame f is due at t0 + f/fps.  Deadlines come from t0 rather than from the
-# previous frame so a slow frame is caught up instead of pushing the rest late.
 tput civis 2>/dev/null || printf '%s[?25l' "$ESC"
 ((CLEAR)) && printf '%s[H%s[2J' "$ESC" "$ESC"
 
-now
-t0=$NOW
-for ((f = 1; f <= FRAMES; f++)); do
-    LC_ALL=C awk "${COMMON[@]}" -v FRAME0="$f" -v FRAME_LAST="$f" \
-        -v PAINT_STAGE="$((f == 1))" -v STATIC=1 -v INTERVAL=0 \
-        -f "$here/lib/appear.awk" "${FILES[@]}"
-    ((f < FRAMES)) && hold_until $(( t0 + (f * 1000000 + FPS / 2) / FPS ))
+# How long the whole thing should take, in microseconds.  --duration wins;
+# otherwise frames / (fps * speed).  Either way it is split evenly across the
+# frames (with the remainder spread over them so nothing drifts), because a
+# multiplier like 1.5 does not divide 1e6 evenly.
+TOTAL_US=$(awk -v n="$FRAMES" -v f="$FPS" -v s="$SPEED" -v d="$DURATION" 'BEGIN{
+    if (d != "") printf "%d", d * 1000000
+    else          printf "%d", n * 1000000 / (f * s) + 0.5
+}')
+STEP_US=$((TOTAL_US / FRAMES))
+STEP_REST=$((TOTAL_US - STEP_US * FRAMES))
+
+MARK=$'\x1e'
+# Frames are staged in a temp file first.  Reading 1MB of lines from a pipe
+# with bash's `read` costs ~400ms in this sandbox, while the same 1MB read from
+# a file costs ~30ms -- and since frames are rendered ahead of time anyway, the
+# staging is free.  (awk must also exit before the first frame can be shown,
+# which a pipe would hide.)
+stage=$(mktemp "${TMPDIR:-/tmp}/ddlc-appear.XXXXXX") || die "cannot create a temp file"
+trap 'rm -f "$stage"; cleanup' EXIT
+
+LC_ALL=C awk "${COMMON[@]}" -v FRAME0=1 -v FRAME_LAST="$FRAMES" \
+    -v PAINT_STAGE=1 -v PAINT_FIRST=1 -v STATIC=1 -v SEP=1 \
+    -f "$here/lib/appear.awk" "${FILES[@]}" > "$stage"
+
+# Show one frame per deadline.  A frame is a run of rows ending in a marker
+# line; the marker can share its line with the frame's last row, and a row can
+# carry a trailing \x1e when awk stitched it onto the marker.
+exec 3< "$stage"
+f=0
+buf=""
+while IFS= read -r -u 3 line; do
+    if [[ $line == *"$MARK"* ]]; then
+        body=${line%%"$MARK"*}
+        [[ -n $body ]] && buf+=$body$'\n'
+        if ((f == 0)); then now; t0=$NOW; fi   # clock starts at frame one
+        f=$((f + 1))
+        printf '%s' "$buf"
+        buf=""
+        if ((f < FRAMES)); then
+            hold_until $(( t0 + f * STEP_US + f * STEP_REST / FRAMES ))
+        fi
+    else
+        buf+=$line$'\n'
+    fi
 done
+exec 3<&-
 
 [[ $HOLD != 0 ]] && sleep "$HOLD"
 exit 0
