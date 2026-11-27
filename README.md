@@ -5,15 +5,32 @@ the backgrounds are truecolor `.ans` art, rendered cell by cell.
 
 ## Status
 
-Concept stage. So far there is one sprite (`sprites/natsuki/act-1/Turnedaway3.ans`)
-and the script that animates her entrance.
+Concept stage. Two sprites and one background so far:
+
+| | |
+|---|---|
+| `sprites/natsuki/Turnedaway3.ans` | Natsuki, turned away (75x38) |
+| `sprites/sayori/3a.ans` | Sayori (125x63) |
+| `bgs/clubroom.ans` | the clubroom (197x55) |
 
 ```sh
-./scripts/appear.sh                     # natsuki fades in and grows a little
-./scripts/appear.sh --bg bgs/club.ans   # ...in front of a background
+./scripts/appear.sh --list              # what sprites there are
+./scripts/appear.sh sayori              # pick her by name
+./scripts/appear.sh sayori --scale 60%  # ...at natsuki's size
+./scripts/appear.sh natsuki --bg bgs/clubroom.ans   # in the clubroom
 ./scripts/appear.sh --static > shot.ans # just the settled frame, for piping
 ./scripts/appear.sh --help              # every knob
 ```
+
+`-f`/the first bare word takes a path or a name: a character (`sayori`), a file
+stem (`3a`) or both (`sayori/3a`). A stem that names sprites in more than one
+character is refused with the candidates rather than picking one.
+
+**Sizes.** Art is drawn at whatever scale it was exported at, and the two
+sprites are not the same: Sayori is 125 cells wide against Natsuki's 75, so she
+towers over her in the same scene. `--scale` fixes that without re-exporting --
+`--scale 0.6` or `--scale 60%` puts Sayori at Natsuki's size. It multiplies the
+sprite's footprint, and the little pop-in zoom (`-s`/`-e`) rides on top of it.
 
 Requirements: a truecolor (24-bit) terminal, `bash` 4+, `awk`, `tput`.
 No Python, no dependencies to install.
@@ -32,7 +49,10 @@ the last frames land gently instead of snapping to full brightness.
 **Getting bigger.** Nearest-neighbour resampling anchored at her feet, so she
 grows upward from her spot instead of sliding or cropping her shoes. Defaults
 are `0.94` → `1.06` over 24 frames at 30fps (~0.8s), which reads as "slightly
-bigger" rather than a zoom effect.
+bigger" rather than a zoom effect. The scale is the drawn *footprint* (a 0.94
+frame of a 75-cell sprite covers 70 cells), not just the sampling density, and
+the sprite's box is always placed at its settled size so her feet stay on one
+row for the whole animation instead of sinking as she grows.
 
 Speed has two separate knobs: `--speed` multiplies playback (`--speed 2` halves
 the time), and `--duration` says how long the whole appear should take whatever

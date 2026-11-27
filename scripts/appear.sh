@@ -12,13 +12,19 @@
 # feet, so she grows in place instead of sliding or losing her shoes.
 #
 # Usage:
-#   scripts/appear.sh                          # test sprite, default look
-#   scripts/appear.sh -f sprites/yuri/act-1/x.ans --bg bgs/classroom.ans
+#   scripts/appear.sh                          # natsuki, default look
+#   scripts/appear.sh sayori                   # by name
+#   scripts/appear.sh sayori --scale 60%       # ...at natsuki's size
+#   scripts/appear.sh natsuki --bg bgs/clubroom.ans
 #   scripts/appear.sh -e 1 -n 10 --speed 2.5   # quick little pop-in
 #   scripts/appear.sh --duration 0.25 -n 15    # 15 frames in a quarter second
 #
 # Options:
-#   -f, --file PATH      .ans sprite                       (default: test sprite)
+#   -f, --file PATH      .ans sprite, or a sprite *name*: "sayori", "natsuki",
+#                        "sayori/3a" ... resolved under sprites/ (a bare word
+#                        on the command line works too: `appear.sh sayori`)
+#                        (default: natsuki/Turnedaway3)
+#       --list           list the sprites that -f can name by short name
 #       --bg PATH        .ans background to appear in front of
 #       --key HEX        colour treated as transparent, standing in for the alpha
 #                        channel of DDLC's pngs.  Default 000000 (the black box
@@ -28,6 +34,10 @@
 #                        of the art (default when a background is given: these
 #                        sprites have real black pixels inside her hair).
 #       --key-all        key every cell of that colour, holes included.
+#       --scale N        draw the sprite at N times its natural size, as a
+#                        number or a percentage (0.6 == 60%).  This is the
+#                        sprite's *size*, as distinct from -s/-e which are the
+#                        little pop-in zoom on top of it.
 #   -s, --start-scale N  scale on the first frame          (default 0.94)
 #   -e, --end-scale N    scale once settled                (default 1.06)
 #   -n, --frames N       number of frames                  (default 24)
@@ -62,7 +72,7 @@ set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd -- "$here/.." && pwd)
 
-SPRITE="$root/sprites/natsuki/act-1/Turnedaway3.ans"
+SPRITE="$root/sprites/natsuki/Turnedaway3.ans"
 BG=""
 SCALE0=0.94
 SCALE1=1.06
@@ -76,8 +86,11 @@ ROWS=0
 HOLD=0.4
 SPEED=1
 DURATION=""
+BASE=1
 KEY=""
 FLOOD=""          # "" = decide from the other options
+BARE=""           # a bare word on the command line: a sprite name
+LIST=""
 STATIC=0
 CLEAR=1
 
@@ -103,6 +116,8 @@ while (($#)); do
         --key)            KEY=${2?}; shift 2 ;;
         --key-flood)      FLOOD=1; shift ;;
         --key-all)        FLOOD=0; shift ;;
+        --scale)          BASE=${2?}; shift 2 ;;
+        --list)           LIST=1; shift ;;
         -s|--start-scale) SCALE0=${2?}; shift 2 ;;
         -e|--end-scale)   SCALE1=${2?}; shift 2 ;;
         -n|--frames)      FRAMES=${2?}; shift 2 ;;
@@ -118,12 +133,73 @@ while (($#)); do
         --static)         STATIC=1; shift ;;
         --no-clear)       CLEAR=0; shift ;;
         -h|--help)        help; exit 0 ;;
-        *)                die "unknown option: $1 (try --help)" ;;
+        # a bare word is a sprite name, so `appear.sh sayori` just works
+        -*)               die "unknown option: $1 (try --help)" ;;
+        *)                [[ -z $BARE ]] && BARE=$1 && shift ||
+                              die "more than one sprite given: $BARE and $1" ;;
     esac
 done
 
+# ---- sprite names ----------------------------------------------------------
+# A sprite can be given as a path or as a name.  Names are resolved under
+# sprites/ so the answer to "can I pick a character" is `appear.sh sayori`
+# rather than a path with act directories in it.  A name may be a character
+# (`sayori`), a file stem (`3a`), or both (`sayori/3a`); when a character has
+# several sprites and one is wanted, the choice is unambiguous or it is refused
+# with the list of what it could have meant.
+resolve_sprite() {
+    local want=$1 hit=() p
+    [[ -r $want ]] && { printf '%s\n' "$want"; return 0; }
+    want=${want%.ans}
+    while IFS= read -r -d '' p; do
+        p=${p#"$root/sprites/"}
+        [[ $p == *.ans ]] || continue
+        p=${p%.ans}
+        # "character/stem" as written, else a character dir, else a bare stem
+        if [[ $p == "$want" || $p == "$want"/* || ${p##*/} == "$want" ]]; then
+            hit+=("$p")
+        fi
+    done < <(find "$root/sprites" -name '*.ans' -print0 2>/dev/null | sort -z)
+    case ${#hit[@]} in
+        0) return 1 ;;
+        1) printf '%s\n' "$root/sprites/${hit[0]}.ans" ;;
+        *) printf 'appear.sh: "%s" is ambiguous, it could be:\n' "$want" >&2
+           printf '  %s\n' "${hit[@]}" >&2
+           printf 'try --list\n' >&2
+           return 2 ;;
+    esac
+}
+
+if [[ -n ${LIST:-} ]]; then
+    while IFS= read -r -d '' p; do
+        p=${p#"$root/sprites/"}
+        printf '%s\n' "${p%.ans}"
+    done < <(find "$root/sprites" -name '*.ans' -print0 2>/dev/null | sort -z)
+    exit 0
+fi
+
+[[ -z ${BARE:-} ]] || SPRITE=$BARE
+resolved=$(resolve_sprite "$SPRITE") || {
+    rc=$?
+    ((rc == 2)) && exit 1
+    die "no such sprite: $SPRITE (try --list)"
+}
+SPRITE=$resolved
 [[ -r $SPRITE ]] || die "cannot read sprite: $SPRITE"
 [[ -z $BG || -r $BG ]] || die "cannot read background: $BG"
+# --scale takes 0.6 or 60%; both mean the same thing
+if [[ $BASE == *% ]]; then
+    BASE=${BASE%\%}
+    awk -v b="$BASE" 'BEGIN{exit !(b ~ /^[0-9]*\.?[0-9]+$/ && b > 0)}' ||
+        die "--scale wants a positive number or percentage, got '${BASE}%'"
+    BASE=$(awk -v b="$BASE" 'BEGIN{printf "%.6f", b / 100}')
+fi
+[[ $BASE =~ ^[0-9]*\.?[0-9]+$ ]] || die "--scale must be a number"
+awk -v b="$BASE" 'BEGIN{exit !(b > 0)}' || die "--scale must be greater than 0"
+# the pop-in zoom rides on top of the base size
+SCALE0=$(awk -v b="$BASE" -v s="$SCALE0" 'BEGIN{printf "%.6f", b * s}')
+SCALE1=$(awk -v b="$BASE" -v s="$SCALE1" 'BEGIN{printf "%.6f", b * s}')
+
 [[ $SCALE0 =~ ^[0-9]*\.?[0-9]+$ && $SCALE1 =~ ^[0-9]*\.?[0-9]+$ ]] ||
     die "--start-scale/--end-scale must be numbers"
 [[ $GAMMA =~ ^[0-9]*\.?[0-9]+$ ]] || die "--gamma must be a number"

@@ -158,11 +158,14 @@ function buildstage(   s, y, x, g, out, cf, cb, ca, pad, ymax) {
         }
     } else if (!HASKEY) {
         # no background and no keying: give the sprite a black box to stand in,
-        # sized to its own art, which is how these sprites are drawn anyway
-        pad = w + 2
+        # which is how these sprites are drawn anyway.  Size it to the settled
+        # footprint, not to the art: at --scale 0.6 an art-sized box would be
+        # half again wider than she is and the "background" would give the zoom
+        # away as a black slab around her.
+        pad = SW + 2
         if (TCOLS > 0 && OFFX + pad - 1 > TCOLS) pad = TCOLS - OFFX + 1
         if (pad < 1) pad = 1
-        ymax = h + 1
+        ymax = SH + 1
         if (TROWS > 0 && OFFY + ymax > TROWS) ymax = TROWS - OFFY
         for (y = 0; y <= ymax; y++)
             s = s at(y + OFFY - 1, OFFX) ESC "[48;2;0;0;0m" \
@@ -328,9 +331,16 @@ END {
         }
     }
 
-    # ---- where the sprite stands
-    if (OFFX <= 0) OFFX = (TCOLS > w) ? int((TCOLS - w) / 2) + 1 : 1
-    if (OFFY <= 0) OFFY = (TROWS > h + 1) ? TROWS - h - 1 : 1
+    # ---- the settled footprint, in cells (used to place and to size the stage)
+    SW = int(w * SCALE1 + 0.5); if (SW < 1) SW = 1
+    SH = int(h * SCALE1 + 0.5); if (SH < 1) SH = 1
+
+    # ---- where the sprite stands.
+    # Centre on the footprint at the *settled* scale, not on the art's width:
+    # rounding the zoom to whole cells means the last frame is a cell or two
+    # off the art size, and centring on the art would leave her a cell askew.
+    if (OFFX <= 0) OFFX = (TCOLS > SW) ? int((TCOLS - SW) / 2) + 1 : 1
+    if (OFFY <= 0) OFFY = (TROWS > SH + 1) ? TROWS - SH - 1 : 1
 
     # ---- the stage layer: built once, painted on the frame that opens the
     # animation (see PAINT_FIRST).  It lives in its own function because it
@@ -356,34 +366,68 @@ END {
                               int(PG[c] * alpha + 0.5) ";" \
                               int(PB[c] * alpha + 0.5) "m"
 
-        # ---- dest cell -> source cell.
+        # ---- the sprite's footprint at this scale.
+        # DW/DH are how many terminal cells she covers, and the resample maps
+        # each of those onto the art.  Scaling *up* has to grow the footprint
+        # and resample only inside the cells that land on the art -- scaling
+        # just the source coordinates would sample sparsely and leave her the
+        # same size, which is what --scale used to do.
+        DW = int(w * sc + 0.5)
+        DH = int(h * sc + 0.5)
+        if (DW < 1) DW = 1
+        if (DH < 1) DH = 1
+
         # Anchored at the feet and horizontally centred, like a sprite standing
         # on the same spot: growing makes her grow upwards, not crop her shoes.
+        # The box is placed at the *settled* size, so a frame that is still
+        # short has to sit at the bottom of its own box rather than the top --
+        # otherwise her feet sink a row per frame as she grows.
+        SY0 = OFFY + SH - DH
+        SX0 = OFFX + int((SW - DW) / 2)
+        if (SX0 < 1) SX0 = 1
         cy = h
         cx = (w + 1) / 2
-        for (y = 1; y <= h; y++) SY[y] = int(cy + (y - cy) / sc + 0.5)
-        for (x = 1; x <= w; x++) SX[x] = int(cx + (x - cx) / sc + 0.5)
+        for (y = 1; y <= DH; y++) {
+            sy = int(cy + (y * h / DH - cy) / sc + 0.5)
+            if (sy < 1) sy = 1
+            if (sy > h) sy = h
+            SY[y] = sy
+        }
+        for (x = 1; x <= DW; x++) {
+            sx = int(cx + (x * w / DW - cx) / sc + 0.5)
+            if (sx < 1) sx = 1
+            if (sx > w) sx = w
+            SX[x] = sx
+        }
 
         # ---- sprite layer
         # Transparent cells are skipped with a cursor move, never painted.  A
         # painted " " carries the current SGR with it, so writing spaces would
         # smear the last sprite colour (usually the box's black) across the
         # stage -- which is exactly what a black box over a background is.
-        for (y = 1; y <= h; y++) {
-            if (TROWS > 0 && y + OFFY - 1 > TROWS) break
+        # clamp the drawn extent once, rather than testing every cell: a run
+        # of opaque cells used to be able to walk straight off the right edge,
+        # because only the *start* of a run was checked.
+        DWX = (TCOLS > 0) ? TCOLS - SX0 + 1 : DW
+        if (DWX > DW) DWX = DW
+        if (DWX < 0) DWX = 0
+        DHY = (TROWS > 0) ? TROWS - SY0 + 1 : DH
+        if (DHY > DH) DHY = DH
+        if (DHY < 0) DHY = 0
+
+        for (y = 1; y <= DHY; y++) {
             sy = SY[y]
             out = ""
             x = 1
             xs = 0
-            while (x <= w) {
+            while (x <= DWX) {
                 if (!opaque(sy, SX[x])) { x++; continue }   # skip the gap
 
-
                 # start of an opaque run: jump there instead of painting over
-                if (!xs) xs = x + OFFX - 1
-                out = out at(y + OFFY - 1, x + OFFX - 1)
+                if (!xs) xs = x + SX0 - 1
+                out = out at(y + SY0 - 1, x + SX0 - 1)
                 cf = 0; cb = 0; ca = 0
-                while (x <= w && opaque(sy, SX[x])) {
+                while (x <= DWX && opaque(sy, SX[x])) {
                     sx = SX[x]
                     out = out cellSGR(sy, sx, cf, cb, ca)
                     cf = SGRC[1]; cb = SGRC[2]; ca = SGRC[3]
@@ -393,7 +437,7 @@ END {
             }
             YR[f, y] = out ESC "[0m"
             XS[f, y] = out
-            X0[f, y] = xs ? xs : OFFX
+            X0[f, y] = xs ? xs : SX0
             ROWS_OF[f] = y
         }
         NFR = f
