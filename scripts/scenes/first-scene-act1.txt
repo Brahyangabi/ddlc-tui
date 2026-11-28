@@ -4,6 +4,7 @@
 # screen.  Delete the body and write the real scene here; nothing else changes.
 
 bg clubroom
+playmusic 1.02
 cast sayori
 sayori: Ehehe~ you actually came!
 sayori: I was starting to think you'd sleep through the whole first day.
@@ -14,6 +15,7 @@ sayori: Come on, everyone's already in the clubroom.
 text (sayori leads the way... though you could have sworn she was walking in a circle)
 
 cast sayori natsuki
+playmusic 1.04
 natsuki: Finally! You two are late.
 sayori: We're not late, we're fashionably on time.
 mc: Nice to meet you both.

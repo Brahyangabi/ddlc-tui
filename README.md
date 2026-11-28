@@ -34,8 +34,15 @@ terminal. `--scale` (and `scale CHAR N` in a scene) still exists if art is
 exported at the wrong size; it multiplies the footprint, and the little pop-in
 zoom (`-s`/`-e`) rides on top of it.
 
-Requirements: a truecolor (24-bit) terminal, `bash` 4+, `awk`, `tput`.
-No Python, no dependencies to install.
+Requirements: a truecolor (24-bit) terminal, `bash` 4+, `awk`, `tput`, and
+`mpv` for the soundtrack. Everything except mpv ships with a normal Linux
+install; `mpv` is a package away (`apt install mpv`) and is only needed for
+sound — the game runs silently without it, and says so once on stderr.
+
+The music is driven over mpv's IPC socket by a single long-lived player
+process, which is what lets a track fade out instead of being cut. `socat`,
+`nc` or `python3` is used to talk to it, whichever is present; `python3` is
+preferred, purely because the other two stall waiting for a reply.
 
 ## Title screen
 
@@ -64,6 +71,10 @@ and asks before taking the screen over:
 ```
 
 Answering no leaves the shell untouched.
+
+The title theme (`music/1.01 ...`) starts with the art.  Choosing New Game fades
+it out over a second, then the scene takes over -- the scene decides what plays
+next, so a scene with no `playmusic` in it opens in silence.
 
 **New Game** opens a name prompt: up to 15 characters, letters and digits and
 basic punctuation, no spaces.  Space or enter confirms; down moves to the OK row
@@ -96,6 +107,7 @@ natsuki: What's your problem?!
 cast sayori natsuki            # they swap sides -- both slide
 sayori: Nothing~ I just find it interesting.
 intrude sayori left            # in from the left, beat, back out
+playmusic 1.03                 # the number in music/, not the whole filename
 ```
 
 The screen is a *state*: a background plus a set of characters, each with a
@@ -104,6 +116,23 @@ animates the difference between the old one and the new one -- arrivals fade in,
 departures fade out, anyone whose place changed slides.  Positions come from how
 many characters are on screen, the way DDLC lays them out: one centred, two
 left/right, three left/centre/right, four spread.
+
+### Music
+
+`playmusic NN` plays `music/NN*.ogg` -- the number is the key, so `playmusic
+1.03` finds `1.03 Dreams Of Love and Literature.ogg` and the title is only
+decoration.  Tracks loop forever.
+
+- **`playmusic`** starts a track with no fade-in.  If one is already playing it
+  fades out over a second first, and the new one starts at full volume once that
+  is done -- DDLC does not crossfade, so neither does this.  Asking for the track
+  that is already playing does nothing, so a loop in a scene cannot restart it.
+- **`stopmusic`** stops dead, no fade.  That is the point of it: the abrupt
+  silences in DDLC are deliberate.
+
+The fade length is one second; `DDLC_MUSIC_FADE` takes milliseconds if a scene
+wants it longer or shorter.  Sound is optional throughout: with no `mpv`, or no
+`music/` folder, the game runs silently and says so once.
 
 ### The dialogue box
 

@@ -26,6 +26,7 @@ DDLC_ROOT=$(cd -- "$here/.." && pwd)
 export DDLC_ROOT
 . "$here/lib/sprites.sh"
 . "$here/lib/stage.sh"
+. "$here/lib/music.sh"
 
 ESC=$'\e'
 die() { printf 'scene.sh: %s\n' "$1" >&2; exit "${2:-1}"; }
@@ -87,6 +88,11 @@ scene.sh vocabulary -- a scene file is one directive per line
                           settles to idle; waits for space/enter
   text TEXT               narration -- also waits
   pause MS                wait
+  playmusic NN            start a track: NN is the number in the music folder,
+                          so playmusic 1.02 plays "1.02 Ohayou Sayori!.ogg".
+                          Anything already playing fades out first, then the
+                          new track starts without a fade-in.  It loops.
+  stopmusic               stop the music dead, no fade
   (the player is `mc: ...`; scene.sh --player NAME sets what the box shows)
   clear                   empty the screen (characters leave)
   allhide                 clear characters but keep the background
@@ -747,6 +753,19 @@ show_line() {
     _wait_key
 }
 
+# ---- music ------------------------------------------------------------------
+# playmusic NN  start a track.  A track already playing is faded out first, and
+#               the new one starts at full volume -- DDLC does not crossfade.
+# stopmusic     stop dead, no fade.
+v_playmusic() {
+    local track=${1:-}
+    [[ -n $track ]] || die "playmusic wants a track number, like 1.02"
+    music_play "$track" || die "playmusic: cannot play '$track'"
+}
+v_stopmusic() {
+    music_stop
+}
+
 v_pause() {
     local ms=${1:-400}
     sleep "$(awk -v m="$ms" 'BEGIN{printf "%.3f", m / 1000}')"
@@ -971,6 +990,7 @@ _dialogue_frame() {
 # ---- main ------------------------------------------------------------------
 _plan=$(mktemp "${TMPDIR:-/tmp}/ddlc-scene.XXXXXX") || die "cannot create a temp file"
 cleanup() {
+    music_quit
     rm -f "$_plan" "$_plan.bg" "$_plan.bg.key" "$_plan.bgplan"
     _tty_restore
     printf '%s[0m%s[?25h' "$ESC" "$ESC"
@@ -1017,6 +1037,8 @@ while IFS= read -r line || [[ -n $line ]]; do
         clear)    v_clear ;;
         allhide)  v_allhide ;;
         scale)    v_scale $rest ;;
+        playmusic)  v_playmusic $rest ;;
+        stopmusic)  v_stopmusic ;;
         *)        die "line $ln: don't know '$verb' (try --verbs)" ;;
     esac
 done < "$SCENE"

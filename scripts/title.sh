@@ -21,6 +21,7 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 DDLC_ROOT=$(cd -- "$here/.." && pwd)
 export DDLC_ROOT
 . "$here/lib/sprites.sh"
+. "$here/lib/music.sh"
 
 ESC=$'\e'
 COLS=0
@@ -255,6 +256,7 @@ _tty_restore() {
 }
 STTY_SAVED=""
 cleanup() {
+    music_quit
     _tty_restore
     printf '%s[0m%s[?25h' "$ESC" "$ESC"
     printf '%s[H%s[2J' "$ESC" "$ESC"
@@ -380,6 +382,9 @@ printf '%s[?25l' "$ESC"          # the cursor stays hidden: this is a game scree
 printf '%s[H%s[2J' "$ESC" "$ESC"
 
 # fade the art in: a handful of frames, brightening and settling in size
+# The title theme starts with the art.  music_play is silent when there is no
+# player or no music folder, so a machine without mpv still gets a title screen.
+music_play 1.01
 printf '%s[H' "$ESC"
 if (( WAIT )); then
     for a in 0.25 0.45 0.65 0.82 1; do
@@ -427,6 +432,10 @@ while :; do
                     if ! run_name_prompt; then
                         SEL=-1; _paint_all; DRAWN_SEL=$SEL; continue
                     fi
+                    # the theme lingers under the scene opening, then goes
+                    music_fade "$MUSIC_FADE"
+                    _music_send '{"command":["stop"]}'
+                    MUSIC_NOW=""
                     cleanup
                     trap - EXIT
                     # hand the name over without needing a global
