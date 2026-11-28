@@ -68,8 +68,8 @@ left/right, three left/centre/right, four spread.
 Dialogue is drawn by the runtime, not by an `.ans` sprite: a box in a terminal
 should look like the terminal.  It is DDLC's shape, built out of cells and rules
 -- a wide black panel with a pink outline, floating about ten columns in from
-each side and six rows off the floor, with a smaller white-outlined name plate
-sitting above it and butted onto its top-left corner.
+each side and sitting low, two rows off the floor, with a smaller white-outlined
+name plate above it butted onto its top-left corner.
 
 ```
 +---------+

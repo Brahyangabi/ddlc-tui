@@ -692,10 +692,11 @@ v_allhide() { clear_cast; }
 #     +----------------------------------------+
 #
 # The name plate sits *above* the box, butted onto its top-left corner, and the
-# box keeps ~10 columns of background either side and ~6 rows below it.
+# box keeps ~10 columns of background either side and only a couple of rows
+# underneath -- it sits low, the way DDLC's does.
 DIALOG_H=8        # body rows, not counting the two rules
 DIALOG_MARGIN=10  # background columns kept clear either side
-DIALOG_BOTTOM=6   # background rows kept clear underneath
+DIALOG_BOTTOM=2   # background rows kept clear underneath: near the floor
 BOX_PINK=$'\e[38;2;255;106;193m'
 BOX_WHITE=$'\e[38;2;245;245;245m'
 BOX_BLACK=$'\e[48;2;0;0;0m'
@@ -731,7 +732,7 @@ _cut() {
 #   BODY_L BODY_R BODY_W      the inside
 #   BODY_H                    inside rows
 #   PLATE_W                   plate inner width, clamped to what fits
-#   PLATE_T                   the plate's row, one above the frame
+#   PLATE_T NAME_T            the plate's rule, and the name's row
 _box_geom() {
     local pw=${1:-0} room
     BODY_L=$DIALOG_MARGIN
@@ -743,17 +744,23 @@ _box_geom() {
     BOX_W=$(( BOX_R - BOX_L + 1 ))
     BODY_W=$(( BODY_R - BODY_L + 1 ))
 
-    # the plate costs a row above the frame, so count it in what fits
+    # the plate costs two rows above the frame (its rule, then the name), so
+    # count them in what fits
+    PLATE_H=2
     room=$(( ROWS - DIALOG_BOTTOM - 2 ))
-    (( pw > 0 )) && room=$(( room - 1 ))
+    (( pw > 0 )) && room=$(( room - PLATE_H ))
     BODY_H=$DIALOG_H
     (( room < BODY_H )) && BODY_H=$room
     (( BODY_H < 1 )) && BODY_H=1
+    # PLATE_H rows of plate sit above the frame
     BOX_T=$(( ROWS - DIALOG_BOTTOM - BODY_H - 1 ))
+    (( pw > 0 && BOX_T < 1 + PLATE_H )) && BOX_T=$(( 1 + PLATE_H ))
     (( BOX_T < 1 )) && BOX_T=1
     BOX_B=$(( BOX_T + BODY_H + 1 ))
+    (( BOX_B > ROWS )) && BOX_B=$ROWS
 
-    PLATE_T=$(( BOX_T - 1 ))
+    PLATE_T=$(( BOX_T - PLATE_H ))     # the plate's rule
+    NAME_T=$(( PLATE_T + 1 ))          # the name, on the row under it
     PLATE_W=$pw
     (( PLATE_W > BODY_W - 2 )) && PLATE_W=$(( BODY_W - 2 ))
 }
@@ -811,10 +818,19 @@ draw_dialogue() {
 
     local out="" row i seg line
 
-    # the plate, on its own row above the box
+    # The plate: its own rows above the box, butted onto the corner.  Two rows --
+    # a rule, then the name -- and no rule under the name, so it opens into the
+    # box below it.
     if (( plate > 0 )); then
         out+=$'\e'"[${PLATE_T};${BOX_L}H"$BOX_BLACK
         out+=$BOX_WHITE"+"$(_dash "$PLATE_W")"+"
+        out+=$BOX_BLACK$(_blank $(( BOX_W - PLATE_W - 2 )))
+        # the name, centred in the plate with one cell of padding either side
+        seg=$(_cells "$D_WHO")
+        out+=$'\e'"[${NAME_T};${BOX_L}H"
+        out+=$BOX_BLACK$BOX_WHITE"| "$D_WHO
+        out+=$(_blank $(( PLATE_W - seg - 1 )))
+        out+=" |"
         out+=$BOX_BLACK$(_blank $(( BOX_W - PLATE_W - 2 )))
     fi
 
