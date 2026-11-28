@@ -1,0 +1,17 @@
+# ---------------------------------------------------------------------------
+# The game's own state lives in filesystem/, next to the files it describes,
+# because that is where a player looks for it: filesystem/game/firstrun has to
+# be a file you can see in order to delete it, and a save has to be a file you
+# can `ls`.
+#
+# These paths were outside the checkout once, in ~/.local/share/ddlc-tui, so
+# that `git checkout` could not bring a deleted .chr back.  That was the wrong
+# trade -- state nobody thinks to look in is state nobody can delete -- and the
+# same property is had by keeping them out of the index instead.
+# ---------------------------------------------------------------------------
+
+# the working copy of the .chr files: the game's, deletable, replaceable
+filesystem/characters/
+
+# firstrun, playername, and the 56 save slots: the player's, not the project's
+filesystem/game/
