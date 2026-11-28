@@ -53,11 +53,11 @@ if ((ROWS == 0)); then
 fi
 
 # ---- fit the art to the window ---------------------------------------------
-# The art was drawn at 197x55, but not everyone has a window that size, and a
-# title screen that refuses to draw is worse than a smaller one.  So it is drawn
-# as large as the window allows: 1:1 when there is room (the art is designed at
-# that size), otherwise scaled down to fit.  Nearest-neighbour scaling makes it
-# crunchy rather than blurry, which suits the look.
+# The art was drawn at 197x55, but not everyone has a window that size.  Scaling
+# it to fit with one factor leaves black bars on the sides the window is longer
+# than, which looks like a mistake rather than a design; so the axes scale
+# independently and the art covers the whole window.  On a window of the right
+# shape both factors are equal and nothing is distorted.
 ART_W=0 ART_H=0
 if [[ ! -r $TITLE_ART ]]; then
     printf 'title.sh: no title art at %s\n' "$TITLE_ART" >&2
@@ -65,20 +65,17 @@ if [[ ! -r $TITLE_ART ]]; then
 fi
 read -r _ _ _ _ ART_W ART_H <<< "$(LC_ALL=C awk -f "$here/lib/measure.awk" "$TITLE_ART")"
 
-# never scale up: past 1:1 it only gets blocky, and there is no more detail
-ART_SCALE=1
-if (( ART_W > COLS || ART_H > ROWS )); then
-    ART_SCALE=$(awk -v aw="$ART_W" -v ah="$ART_H" -v c="$COLS" -v r="$ROWS" 'BEGIN{
-        w = c / aw; h = r / ah
-        s = (w < h) ? w : h
-        printf "%.6f", s
-    }')
-fi
-# how many cells the scaled art covers, for centring it
-DRAW_W=$(awk -v w="$ART_W" -v s="$ART_SCALE" 'BEGIN{printf "%d", w * s + 0.5}')
-DRAW_H=$(awk -v h="$ART_H" -v s="$ART_SCALE" 'BEGIN{printf "%d", h * s + 0.5}')
-# centred horizontally; a few rows up when there is slack, so the menu and the
-# art sit together rather than the art hugging the bottom
+read -r SCALE_Y SCALE_X <<< "$(awk -v aw="$ART_W" -v ah="$ART_H" -v c="$COLS" -v r="$ROWS" 'BEGIN{
+    sx = c / aw; sy = r / ah
+    # never scale up: past 1:1 there is no more detail, only blockiness
+    if (sx > 1) sx = 1
+    if (sy > 1) sy = 1
+    printf "%.6f %.6f", sy, sx
+}')"
+DRAW_W=$(awk -v w="$ART_W" -v s="$SCALE_X" 'BEGIN{printf "%d", w * s + 0.5}')
+DRAW_H=$(awk -v h="$ART_H" -v s="$SCALE_Y" 'BEGIN{printf "%d", h * s + 0.5}')
+# any leftover space is centred, so a slightly-too-short window still looks
+# deliberate instead of hugging one corner
 ART_X=$(( (COLS - DRAW_W) / 2 + 1 ))
 (( ART_X < 1 )) && ART_X=1
 ART_Y=$(( (ROWS - DRAW_H) / 3 + 1 ))
@@ -236,7 +233,7 @@ _paint_art() {   # _paint_art [ALPHA]
     # A background layer, but drawn as a full-screen sprite: the sprite path
     # takes an alpha, which is what fades it in.  Position 1,1 and scale 1 at the
     # art's own size covers the screen exactly.
-    printf 'sp 1 title %s %s %s %s\n' "$ART_X" "$ART_Y" "$ART_SCALE" "$a" > "$plan"
+    printf 'sp 1 title %s %s %s %s %s\n' "$ART_X" "$ART_Y" "$SCALE_Y" "$a" "$SCALE_X" > "$plan"
     LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
         -v HASKEY=0 -v KEYFLOOD=0 -f "$here/lib/render.awk" "$plan" "$TITLE_ART" |
         tr -d '\n'

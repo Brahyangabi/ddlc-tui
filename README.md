@@ -50,9 +50,11 @@ on Close -- and the list does not wrap.  Only the selected entry is drawn bright
 and bold.
 
 The art is 197x55 cells and is drawn 1:1 when the window has room.  On a smaller
-window it is scaled down to fit and centred -- nearest-neighbour, so it goes
-crunchy rather than blurry -- because a title screen that refuses to draw is
-worse than a smaller one.  It is never scaled up past 1:1.
+window it is scaled down to *fill* the window -- nearest-neighbour, so it goes
+crunchy rather than blurry.  The two axes scale independently, so there are no
+black bars down the sides on a window that is not the same shape as the art; a
+title screen that refuses to draw, or that draws with letterboxing, looks like a
+bug.  It is never scaled up past 1:1.
 
 **New Game** opens a name prompt: up to 15 characters, letters and digits and
 basic punctuation, no spaces.  Space or enter confirms; down moves to the OK row
