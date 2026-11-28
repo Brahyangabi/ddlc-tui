@@ -111,7 +111,7 @@ text I guess I have no choice but to start with the anime club...
 
 sayori: Hellooo?
 sayori pose say2
-unhide Sayori
+unhide sayori
 sayori pose say2
 
 mc: Sayori...?
