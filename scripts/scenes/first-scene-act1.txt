@@ -1,21 +1,81 @@
-# Act 1, first scene.  Placeholder until the real one is written -- it exists so
-# the title screen's New Game has somewhere to go, and it is already wired to the
-# player's name: anything said as `mc:` shows whatever was typed at the title
-# screen.  Delete the body and write the real scene here; nothing else changes.
+# Act 1, first scene.  Sayori catches up on the way to school.
+#
+# Written the way the runtime wants it: quotes are added by the display layer,
+# <mc> expands to the player's name, and `text` is the protagonist's narration.
+#
+# Two pieces of art are still placeholders in this checkout: the `residential`
+# background and most of Sayori's poses.  A missing background or pose is a
+# warning, not a crash, so the scene runs as-is and picks them up when the files
+# land -- drop them in bgs/residential.ans and sprites/sayori/*.ans, or point
+# DDLC_ROOT at a tree that has them.
 
-bg clubroom
+bg residential
 playmusic 1.02
+
 cast sayori
-sayori: Ehehe~ you actually came!
-sayori: I was starting to think you'd sleep through the whole first day.
-mc: Sorry, I overslept.
-sayori: You're lucky I waited for you, you know that?
-sayori: Come on, everyone's already in the clubroom.
+veil sayori
+hide sayori
+sayori: Heeeeeeeyyy!!
 
-text (sayori leads the way... though you could have sworn she was walking in a circle)
+text I see an annoying girl running toward me from the distance, waving her arms in the air like she's totally oblivious to any attention she might draw to herself.
 
-cast sayori natsuki
-playmusic 1.04
-natsuki: Finally! You two are late.
-sayori: We're not late, we're fashionably on time.
-mc: Nice to meet you both.
+text That girl is Sayori, my neighbor and good friends since we were children.
+
+text You know, the kind of friend you'd never see yourself making today, but it just kind of works out because you've known each other for so long?
+
+text We used to walk to school together on days like this, but starting around high school she would oversleep more and more frequently, and I would get tired of waiting up.
+
+text But if she's going to chase after me like this, I almost feel better off running away.
+
+text However, I just sigh and idle in front of the crosswalk and let Sayori catch up to me.
+
+unveil sayori
+unhide sayori
+
+sayori pose ori16: Haaahhh...haaahhh...
+sayori: I overslept again!
+sayori: But I caught you this time!
+mc: Maybe, but only because I decided to stop and wait for you.
+
+sayori pose 3c: Eeehhhhh, you say that like you were thinking about ignoring me!
+sayori: That's mean, <mc>!
+mc: Well, if people stare at you for acting weird then I don't want them to think we're a couple or something.
+
+sayori pose say1: Fine, fine.
+sayori: But you did wait for me, after all.
+sayori: I guess you don't have it in you to be mean even if you want to~
+mc: Whatever you say, Sayori...
+sayori: Ehehe~
+
+cast none
+
+text We cross the street together and make our way to school.
+
+text As we draw near, the streets become increasingly speckled with other students making their daily commute.
+
+cast sayori
+
+sayori pose sayy39: By the way, <mc>...
+sayori: Have you decided on a club to join yet?
+mc: A club?
+mc: I told you already, I'm really not interested in joining any clubs.
+mc: I haven't been looking, either.
+
+sayori pose ori8: Eh? That's not true!
+sayori: You told me you would join a club this year!
+mc: Did I...?
+
+text I'm sure it's possible that I did, in one of our many conversations where I dismissively go along with whatever she's going on about.
+
+text Sayori likes to worry a little too much about me, when I'm perfectly content just getting by on the average while spending my free time on games and anime.
+
+sayori: Uh-huh!
+sayori: I was talking about how I'm worried you won't learn how to socialize or have any skills before college.
+sayori: Your happiness is really important to me, you know!
+sayori: And I know you're happy now, but I'd die at the thought of you becoming a NEET in a few years because you're not used to the real world!
+
+sayori pose ori7: You trust me, right?
+sayori: Don't make me keep worrying about you...
+mc: Alright, alright...
+mc: I'll look at a few clubs if it makes you happy.
+mc: No promises, though.

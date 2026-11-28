@@ -263,6 +263,13 @@ Scripts stop at every line: `say`/`text` draw the box and wait for **space** or
 **enter** before the next directive.  Other keys are ignored, so a stray press
 cannot skip a line; `q` or escape leaves the scene.
 
+Scene files can point at art that is not drawn yet.  A missing background or
+pose prints a warning naming what is absent and carries on -- the background
+comes up empty, the character keeps her current art -- instead of ending the
+run, because a script gets written before every file exists.  Art can also live
+outside the repo: `DDLC_ROOT=/path/to/art ./scripts/scene.sh scene.txt` looks for
+`bgs/`, `sprites/`, `music/` and `sfx/` there instead.
+
 `scripts/lib/render.awk` is the frame composer: it takes a plan (a background
 plus N sprites with positions, scales and alphas) and draws one composited
 frame.  That is the piece `appear.sh` did not have -- it could only draw one
@@ -348,6 +355,7 @@ sprites/<girl>/act-<n>/  character art
 - [x] appearing animation: fade in + slight grow, optional background
 - [x] a scene script/format: backgrounds, sprite slots, dialogue
 - [x] typewriter dialogue, DDLC-style quoting, ??? names and offstage voices
+- [x] act 1 scene 1 in the real script (art still landing: residential bg, Sayori poses)
 - [ ] choices
 - [ ] more sprite slots (left / centre / right), plus the "not her turn" dimming
 - [ ] act 1 content, the poem minigame, and the rest

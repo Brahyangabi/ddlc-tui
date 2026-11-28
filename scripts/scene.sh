@@ -22,14 +22,20 @@
 set -uo pipefail
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-DDLC_ROOT=$(cd -- "$here/.." && pwd)
+# DDLC_ROOT is where art, music and sfx live.  It defaults to this checkout, and
+# can point somewhere else -- the art for a scene can be kept in a separate tree
+# without copying it into the repo.
+DDLC_ROOT=${DDLC_ROOT:-$(cd -- "$here/.." && pwd)}
 export DDLC_ROOT
 . "$here/lib/sprites.sh"
 . "$here/lib/stage.sh"
 . "$here/lib/music.sh"
 
 ESC=$'\e'
-die() { printf 'scene.sh: %s\n' "$1" >&2; exit "${2:-1}"; }
+die()  { printf 'scene.sh: %s\n' "$1" >&2; exit "${2:-1}"; }
+# A missing piece of art is a warning, not a failure: the script is written
+# before the files are all there.  Say it once so it is not silently wrong.
+warn() { printf 'scene.sh: %s\n' "$1" >&2; }
 
 # ---- options ---------------------------------------------------------------
 SCENE=""
@@ -93,6 +99,8 @@ scene.sh vocabulary -- a scene file is one directive per line
                           Anything already playing fades out first, then the
                           new track starts without a fade-in.  It loops.
   stopmusic               stop the music dead, no fade
+  unhide CHAR ...         bring her back, fading in where she was.
+  cast none               empty the stage (same as clear, reads better in a script)
   hide CHAR ...           take her off the stage but keep her able to talk.
                           Use it for a voice from another room: `hide sayori`
                           then `sayori: ...` shows her real name over an empty
@@ -136,6 +144,8 @@ fi
 # value the current animation started from; the tween walks between them.
 BG=""
 declare -A A_VAR=() A_POS=() A_ALPHA=() A_SCALE=()
+# characters taken off stage by `hide`: still able to talk, not drawn
+declare -A HIDDEN=()
 # art is not all drawn at the same size (sayori is 125 cells wide, natsuki 75),
 # so a character can have a base scale that applies to every appearance.  Keyed
 # by character name; a missing key means 1.
@@ -377,7 +387,12 @@ v_bg() {
     if [[ ${1:-} == none ]]; then BG=""; return 0; fi
     [[ -n ${1:-} ]] || die "bg wants a name"
     if ! ddlc_resolve_bg "$1"; then
-        die "no such background: $1 (have: $(ddlc_backgrounds | tr '\n' ' ')bgs/  or none)"
+        # Missing art should not end the scene: a script is written before every
+        # last file exists.  Say so once and carry on with a blank stage.
+        warn "no such background: $1 (have: $(ddlc_backgrounds | tr '\n' ' ')or none) -- drawing it empty"
+        BG=""
+        draw
+        return 0
     fi
     BG=$REPLY
     draw
@@ -386,16 +401,26 @@ v_bg() {
 v_cast() {
     local name i=0 n=${#@} pos
     (( n )) || { clear_cast; return 0; }
+    # `cast none` reads naturally in a script; it means the stage empties
+    if (( n == 1 )) && [[ ${1,,} == none ]]; then clear_cast; return 0; fi
     snapshot
-    # resolve every name first, so a typo does not half-change the scene
+    # Resolve every name first, so a typo does not half-change the scene.  A
+    # character with no art yet is skipped with a warning rather than killing
+    # the run -- scenes get written before the art is drawn.
     local -A var=()
+    local -a keep=()
     for name in "$@"; do
-        ddlc_resolve_sprite "$name" || {
+        if ! ddlc_resolve_sprite "$name"; then
             (( $? == 2 )) && die "'$name' is ambiguous: $(printf '%s ' $REPLY)"
-            die "no such sprite: $name"
-        }
+            warn "no such sprite: $name -- leaving her out"
+            continue
+        fi
         var[$name]=$REPLY
+        keep+=("$name")
     done
+    [[ ${#keep[@]} -gt 0 ]] || { clear_cast; return 0; }
+    set -- "${keep[@]}"
+    n=${#@}
     # how wide is everybody?  the layout needs the real widths, because these
     # sprites are large enough that "four even slots" often does not fit
     local -a widths=()
@@ -419,6 +444,7 @@ v_cast() {
             A_SCALE[$name]=0.94
         fi
         A_VAR[$name]=${var[$name]}
+        unset 'HIDDEN[$name]'
         i=$((i + 1))
     done
     # anyone not in the new cast leaves
@@ -675,14 +701,25 @@ v_stopintrude() {
     v_exit "$name" "$side"
 }
 
+# <mc> stands for whatever the player typed at the title screen.  It is written
+# with angle brackets because that is how it reads in a script, and expanded
+# here rather than in every scene file that wants to use the name.
+_expand_names() {
+    local t=${1-}
+    t=${t//<mc>/$PLAYER_NAME}
+    t=${t//<MC>/$PLAYER_NAME}
+    printf '%s' "$t"
+}
+
 v_say() {
     local rest=$*
     local who=${rest%%:*} text=${rest#*:}
     text=${text# }
+    text=$(_expand_names "$text")
     show_line "$who" "$text"
 }
 
-v_text() { show_line "" "$*"; }
+v_text() { show_line "" "$(_expand_names "$*")"; }
 
 # ---- keyboard --------------------------------------------------------------
 # Waiting for a key means putting the terminal in raw mode.  Note the reading is
@@ -754,6 +791,13 @@ _real_name() {
         printf '%s' "$REVEAL"
         return 0
     fi
+    # One canonical spelling on the plate.  A script may write `sayori:` or
+    # `Sayori:`, and a scene that mixes them should not show both.
+    if [[ -n $who && -d $_SPRITE_DIR/${who,,} ]]; then
+        local proper=${who,,}
+        printf '%s' "${proper^}"          # sayori -> Sayori
+        return 0
+    fi
     printf '%s' "$who"
 }
 
@@ -790,9 +834,25 @@ v_hide() {
         who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
         A_ALPHA[$who]=0
         T_ALPHA[$who]=0
+        HIDDEN[$who]=1
         [[ ${WHO_SPEAKS:-} == "$who" ]] && WHO_SPEAKS=""
     done
     draw
+}
+
+# unhide NAME ...  put a hidden character back where she was.  Fades in rather
+# than appearing, because she is coming back into view; `cast` does the same
+# thing and also re-lays-out everyone else.
+v_unhide() {
+    local who
+    for who in "$@"; do
+        [[ -n $who ]] || continue
+        who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
+        [[ -n ${A_VAR[$who]:-} ]] || continue
+        unset 'HIDDEN[$who]'
+        T_ALPHA[$who]=1
+    done
+    tween "$APPEAR_MS"
 }
 
 # _speaker NAME -- resize the cast for who is talking: she steps up to full size,
@@ -951,14 +1011,22 @@ v_stopmusic() {
 v_pose() {
     local name=${1:-} variant=${2:-}
     [[ -n $name && -n $variant ]] || die "pose wants CHAR POSE, like: pose natsuki HandsOnWaist2"
-    on_screen "$name" || die "pose: $name is not on screen"
+    if ! on_screen "$name"; then
+        # she may be hidden (offstage voice) -- a pose change is still fine, and
+        # if she has no art at all, skip it rather than ending the scene
+        [[ -n ${A_VAR[$name]:-} || -n ${HIDDEN[$name]:-} ]] || {
+            warn "pose: $name is not in the scene -- skipping"
+            return 0
+        }
+    fi
     # let the resolver accept a bare pose name as well as character/pose
     local want=$variant
     [[ $variant == */* ]] || want=$name/$variant
-    ddlc_resolve_sprite "$want" || {
+    if ! ddlc_resolve_sprite "$want"; then
         (( $? == 2 )) && die "pose: '$want' is ambiguous: $(printf '%s ' $REPLY)"
-        die "pose: no art called '$variant' for $name"
-    }
+        warn "pose: no art called '$variant' for $name -- keeping the current one"
+        return 0
+    fi
     A_VAR[$name]=$REPLY
     draw
 }
@@ -1236,6 +1304,10 @@ while IFS= read -r line || [[ -n $line ]]; do
         v_pose "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
         continue
     fi
+    if [[ $line =~ ^(text|say)[[:space:]]*:[[:space:]]*(.*)$ ]]; then
+        v_text "${BASH_REMATCH[2]}"   # "text: foo" is narration, not a speaker
+        continue
+    fi
     if [[ $line == *:* && $line != bg* && $line != cast* ]]; then
         v_say "$line"        # "name: text" shorthand
         continue
@@ -1266,6 +1338,7 @@ while IFS= read -r line || [[ -n $line ]]; do
         unveil)     v_unveil $rest ;;
         veil)       v_veil $rest ;;
         hide)       v_hide $rest ;;
+        unhide)     v_unhide $rest ;;
         pose)       v_pose $rest ;;
         *)        die "line $ln: don't know '$verb' (try --verbs)" ;;
     esac
