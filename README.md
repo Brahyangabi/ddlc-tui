@@ -181,6 +181,27 @@ unveil sayori              # her real name from here on
 Hiding is opt-in: a scene that never says `veil` shows real names exactly as
 before.
 
+A hidden *name* and an invisible *character* are two separate things, and a
+scene usually wants both at once.  `hide` takes someone off the stage without
+silencing her, so a voice can arrive from off screen -- Sayori calling from the
+corridor before she has ever been seen:
+
+```
+cast natsuki
+veil sayori
+hide sayori                # not on screen; still able to talk
+sayori: Heeeeeeeyyy!!
+mc: ...who was that?
+unveil sayori
+sayori: It is me, Sayori!  # still off screen, now named
+cast natsuki sayori        # and now she walks into the room
+```
+
+The name plate and the sprite are independent, so all four combinations work:
+on stage and named, on stage and `???`, off stage and named, off stage and
+`???`.  `hide` removes her at once rather than fading -- someone out of sight is
+not something to animate.  `leave` is still the one that fades.
+
 ### The dialogue box
 
 Dialogue is drawn by the runtime, not by an `.ans` sprite: a box in a terminal
@@ -214,10 +235,33 @@ the way DDLC shrinks the characters who are not speaking.  Their feet stay on th
 floor while they resize -- the sprite is anchored by its lowest drawn row, not by
 its file's bounding box.
 
+Characters talk in double quotes; narration does not.  This is DDLC's rule and
+the runtime applies it, so scene files never type the quotes themselves:
+
+```
+sayori: Heeeeeeeyyy!!      ->  | sayori |  "Heeeeeeeyyy!!"
+text The classroom is empty. ->             The classroom is empty.
+mc: ...who was that?        ->  | MC |      "...who was that?"
+```
+
+A line that is already quoted is left alone, so `sayori: "Hi"` is not doubled.
+The player counts as a speaker, which is why `mc:` gets quotes and `text` does
+not -- in DDLC the first-person narration is bare and everyone's speech,
+including the protagonist's, is quoted.
+
+Lines are typed out a character at a time.  Only the rows inside the box are
+rewritten while it types: the frame, the plate and the stage underneath do not
+change, so this is one small write per character rather than a full repaint, and
+it does not reintroduce the flicker the box used to have.  Pressing a key
+finishes the line immediately *and* advances it, which is how the game behaves;
+a second press is not needed.  `DDLC_TYPE_MS` sets the per-character delay
+(default 12ms, `0` disables it), and the animation is skipped entirely when the
+output is piped or the terminal is not interactive, which is what keeps the
+renderer testable.
+
 Scripts stop at every line: `say`/`text` draw the box and wait for **space** or
 **enter** before the next directive.  Other keys are ignored, so a stray press
-cannot skip a line; `q` or escape leaves the scene.  There is no typewriter yet
--- the whole line appears at once.
+cannot skip a line; `q` or escape leaves the scene.
 
 `scripts/lib/render.awk` is the frame composer: it takes a plan (a background
 plus N sprites with positions, scales and alphas) and draws one composited
@@ -302,6 +346,8 @@ sprites/<girl>/act-<n>/  character art
 ## Roadmap
 
 - [x] appearing animation: fade in + slight grow, optional background
-- [ ] a scene script/format: backgrounds, sprite slots, dialogue, choices
+- [x] a scene script/format: backgrounds, sprite slots, dialogue
+- [x] typewriter dialogue, DDLC-style quoting, ??? names and offstage voices
+- [ ] choices
 - [ ] more sprite slots (left / centre / right), plus the "not her turn" dimming
 - [ ] act 1 content, the poem minigame, and the rest

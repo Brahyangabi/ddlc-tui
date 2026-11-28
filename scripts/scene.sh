@@ -93,6 +93,11 @@ scene.sh vocabulary -- a scene file is one directive per line
                           Anything already playing fades out first, then the
                           new track starts without a fade-in.  It loops.
   stopmusic               stop the music dead, no fade
+  hide CHAR ...           take her off the stage but keep her able to talk.
+                          Use it for a voice from another room: `hide sayori`
+                          then `sayori: ...` shows her real name over an empty
+                          room.  Pair it with `veil` when she has not been
+                          introduced yet.  `cast`/`appear` bring her back.
   veil CHAR ...           she speaks as ??? until introduced.  Put this at the
                           top of the scene (or before she first talks).
   unveil CHAR ...         show her real name in the dialogue box from here on
@@ -703,6 +708,17 @@ _wait_key() {
     (( WAIT )) || return 0
     _tty_raw || return 0
     local k save=$STTY_SAVED
+    # a key pressed to finish the typing also counts as the advance key
+    if [[ -n ${TYPE_KEY:-} ]]; then
+        k=$TYPE_KEY
+        TYPE_KEY=""
+        case $k in
+            q|Q|$'\e') _tty_restore; exit 0 ;;
+        esac
+        STTY_SAVED=$save
+        _tty_restore
+        return 0
+    fi
     while :; do
         if ! IFS= read -r -s -n1 k < /dev/tty; then break; fi
         # `read -n1` hands back an EMPTY string when the key is Enter (the
@@ -763,6 +779,22 @@ v_unveil() {
     done
 }
 
+# hide NAME ...    take a character off the stage without silencing her.  This
+# is the offstage voice: Sayori calling from the corridor, or anyone talking
+# from behind a door.  `leave` fades her out; this just removes her at once,
+# because someone out of sight is not something to animate.
+v_hide() {
+    local who
+    for who in "$@"; do
+        [[ -n $who ]] || continue
+        who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
+        A_ALPHA[$who]=0
+        T_ALPHA[$who]=0
+        [[ ${WHO_SPEAKS:-} == "$who" ]] && WHO_SPEAKS=""
+    done
+    draw
+}
+
 # _speaker NAME -- resize the cast for who is talking: she steps up to full size,
 # everyone else settles back to idle.  Same animation machinery as everything
 # else, so the change is a short slide, not a jump.
@@ -791,16 +823,115 @@ _speaker() {
 
 # show_line NAME TEXT -- put a line up and wait for the reader, DDLC style: the
 # script does not advance until space or enter.
+# DDLC puts spoken lines in double quotes and leaves narration bare.  A speaker
+# is a real character (or the player), so that is the test -- narration has no
+# speaker and must not be quoted.
+_quote_speech() {
+    local who=${1-} text=${2-}
+    [[ -n $text ]] || return 1
+    [[ -n $who ]] || return 1
+    # already quoted by the author: leave it alone
+    [[ $text == \"* ]] && return 1
+    printf '%s' "\"$text\""
+}
+
 show_line() {
+    local quoted
+    if quoted=$(_quote_speech "$1" "$2"); then
+        set -- "$1" "$quoted"
+    fi
     _speaker "$1"
+    _typewriter "$1" "$2"
     draw_dialogue "$1" "$2"
     _wait_key
 }
 
-# ---- music ------------------------------------------------------------------
-# playmusic NN  start a track.  A track already playing is faded out first, and
-#               the new one starts at full volume -- DDLC does not crossfade.
-# stopmusic     stop dead, no fade.
+# ---- typewriter -------------------------------------------------------------
+# DDLC writes each line out a character at a time and lets a key press finish it.
+# Redrawing the whole frame per character would repaint the background hundreds
+# of times a line and flicker exactly like the box used to, so only the text rows
+# inside the box are rewritten.  The frame, the plate and the stage underneath do
+# not change while a line is being typed.
+#
+# The rows come from the same _dlg_wrap the final frame uses, so what is typed is
+# laid out exactly like what stays on screen: no re-wrapping, no shift at the end.
+TYPE_MS=${DDLC_TYPE_MS:-12}      # per character; 0 turns the animation off
+
+# Rewrite just the text rows, for the given already-wrapped lines.  This has to
+# agree with _dialogue_frame row for row -- including the air row under the top
+# rule and the padding out to the right wall -- or the box edge drifts while it
+# types.  Row BOX_T+1 is the air row; text starts on BOX_T+2.
+_dlg_text_rows() {
+    local row i line seg out="" n=${#DLG_OVERRIDE[@]}
+    for (( row = BOX_T + 1; row < BOX_B; row++ )); do
+        i=$(( row - BOX_T ))                     # 1..BODY_H-1
+        out+=$'\e'"[${row};${BOX_L}H"$BOX_BLACK$BOX_PINK"|"
+        if (( i == 1 )); then
+            out+=$(_blank "$BODY_W")
+        elif (( i - 1 <= n )); then
+            line=${DLG_OVERRIDE[$(( i - 2 ))]}
+            seg=$(( $(_cells "$line") + 2 ))
+            out+="  "$BOX_WHITE"$line"$BOX_PINK
+            (( seg < BODY_W )) && out+=$(_blank $(( BODY_W - seg )))
+        else
+            out+=$(_blank "$BODY_W")
+        fi
+        out+="|"
+    done
+    printf '%s' "$out"
+}
+
+_typewriter() {
+    local who=${1-} text=${2-}
+    (( TYPE_MS > 0 )) || return 0
+    (( WAIT )) || return 0                  # piped output is never animated
+    [[ -t 1 ]] || return 0
+
+    # Lay the speech out once, at the final width.  _box_geom needs to know if
+    # there is a plate, and _dlg_wrap needs BODY_W, so this mirrors what
+    # _dialogue_frame does before it draws anything.
+    D_WHO=$who; D_TEXT=$text; D_SHOWN=1
+    local plate=0 shown_name
+    shown_name=$(_real_name "$who")
+    (( ${#shown_name} > 0 )) && plate=$(( $(_cells "$shown_name") + 2 ))
+    _box_geom "$plate"
+    _dlg_wrap
+    local -a rows=("${DLG_TOP[@]}")
+    local -a upto=()
+    local ri total=0 r
+    for r in "${rows[@]}"; do total=$(( total + $(_cells "$r") )); done
+    (( total > 0 )) || return 0
+
+    _tty_raw || return 0
+    local save_stty=$STTY_SAVED
+    # Poll the keyboard between characters rather than reading in the
+    # background: a second reader on /dev/tty competes with _wait_key for the
+    # same bytes and the scene stalls on the first line.  One reader, one
+    # place -- so the key is kept and handed to _wait_key, which means a press
+    # finishes the line *and* advances it, the way it does in the game.
+    TYPE_KEY=""
+    local line c n cells k
+    for (( ri = 0; ri < ${#rows[@]}; ri++ )); do
+        line=${rows[$ri]}
+        cells=$(_cells "$line")
+        for (( n = 1; n <= cells; n++ )); do
+            if IFS= read -r -s -n1 -t 0.001 k < /dev/tty; then
+                TYPE_KEY=$k
+                break 2
+            fi
+            c=$(_cut "$line" "$n" head)
+            DLG_OVERRIDE=("${upto[@]}" "$c")
+            _dlg_text_rows
+            sleep "$(awk -v ms="$TYPE_MS" 'BEGIN{printf "%.3f", ms/1000}')"
+        done
+        upto+=("$line")
+    done
+    STTY_SAVED=$save_stty
+    _tty_restore
+    DLG_OVERRIDE=()
+    return 0
+}
+
 v_playmusic() {
     local track=${1:-}
     [[ -n $track ]] || die "playmusic wants a track number, like 1.02"
@@ -831,6 +962,7 @@ v_pose() {
     A_VAR[$name]=$REPLY
     draw
 }
+
 
 v_pause() {
     local ms=${1:-400}
@@ -957,28 +1089,12 @@ draw_dialogue() {
     _dialogue_frame
 }
 
-# the box as a string, for callers that are assembling a frame
-_dialogue_frame() {
-    (( D_SHOWN )) || return 0
-    (( ROWS >= 10 && COLS >= 24 )) || return 0
-    # The box has to be in every frame: each frame repaints the background
-    # underneath it, so anything skipped here shows last frame's stage through
-    # the hole.  What stops it flickering is that the box is part of the same
-    # single write as everything else, not that it is skipped.
-
-    local plate=0 shown_name
-    shown_name=$(_real_name "$D_WHO")
-    (( ${#shown_name} > 0 )) && plate=$(( $(_cells "$shown_name") + 2 ))
-    _box_geom "$plate"
-    # no room for a plate above the frame (a very short terminal): drop it
-    # rather than push the name into the box or off the screen
-    (( plate > 0 && PLATE_T < 1 )) && { plate=0; PLATE_W=0; }
-
+# Wrap the current speech into DLG_TOP, applying the fixed height.  Split out of
+# _dialogue_frame so the typewriter can reuse exactly the same layout instead of
+# wrapping the text a second time and disagreeing with itself.
+_dlg_wrap() {
     local wrapw=$(( BODY_W - 4 ))
     (( wrapw < 1 )) && wrapw=1
-
-    # wrap on words; a word longer than the box is broken, because the
-    # alternative is it running through the outline
     local -a words=() lines=() long=()
     local plain=${D_TEXT//$'\t'/ }
     read -r -a words <<< "$plain" || true
@@ -1008,6 +1124,36 @@ _dialogue_frame() {
     if (( ${#lines[@]} > room )); then
         lines=("${lines[@]:0:room}")
         lines[$((room - 1))]+="..."
+    fi
+    DLG_TOP=("${lines[@]}")
+}
+
+declare -a DLG_TOP=() DLG_OVERRIDE=()
+
+# the box as a string, for callers that are assembling a frame
+_dialogue_frame() {
+    (( D_SHOWN )) || return 0
+    (( ROWS >= 10 && COLS >= 24 )) || return 0
+    # The box has to be in every frame: each frame repaints the background
+    # underneath it, so anything skipped here shows last frame's stage through
+    # the hole.  What stops it flickering is that the box is part of the same
+    # single write as everything else, not that it is skipped.
+
+    local plate=0 shown_name
+    shown_name=$(_real_name "$D_WHO")
+    (( ${#shown_name} > 0 )) && plate=$(( $(_cells "$shown_name") + 2 ))
+    _box_geom "$plate"
+    # no room for a plate above the frame (a very short terminal): drop it
+    # rather than push the name into the box or off the screen
+    (( plate > 0 && PLATE_T < 1 )) && { plate=0; PLATE_W=0; }
+
+    local -a lines=()
+    if (( ${#DLG_OVERRIDE[@]} > 0 )); then
+        # the typewriter passes in the same lines, partly revealed
+        lines=("${DLG_OVERRIDE[@]}")
+    else
+        _dlg_wrap "$(_real_name "$D_WHO")"
+        lines=("${DLG_TOP[@]}")
     fi
 
     local out="" row i seg line
@@ -1119,6 +1265,7 @@ while IFS= read -r line || [[ -n $line ]]; do
         stopmusic)  v_stopmusic ;;
         unveil)     v_unveil $rest ;;
         veil)       v_veil $rest ;;
+        hide)       v_hide $rest ;;
         pose)       v_pose $rest ;;
         *)        die "line $ln: don't know '$verb' (try --verbs)" ;;
     esac
