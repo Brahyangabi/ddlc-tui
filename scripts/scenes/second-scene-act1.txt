@@ -60,7 +60,7 @@ text All words escape me in this situation.
 
 text This club...
 
-slanted text ...is full of incredibly cute girls!!
+slanted ...is full of incredibly cute girls!!
 
 natsuki pose sy2
 
@@ -72,7 +72,7 @@ Girl 2: If you want to say something, say it.
 
 mc: S-Sorry...
 
-yuri pose yuriexhalehands
+yuri pose yuriexhalehand
 
 cast natsuki yuri
 

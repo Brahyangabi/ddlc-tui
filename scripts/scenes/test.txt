@@ -1,4 +1,12 @@
-cast none
-intrude sayori
-sayori: heya
-stopintrude sayori
+cast sayori yuri natsuki
+
+sayori: I'm Sayori!
+
+hide yuri
+hide natsuki
+
+sayori: Yo where tf is everyone
+
+cast sayori monika natsuki
+
+sayori: lets see
