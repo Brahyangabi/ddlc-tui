@@ -219,7 +219,7 @@ SPEAK_IDLE=0.94
 WHO_SPEAKS=""     # the character holding the floor, or "" for narration
 # the dialogue currently showing.  Kept as state, not just printed once, because
 # every animation redraws the scene and must paint the box back over the top.
-D_WHO="" D_TEXT="" D_SHOWN=0
+D_WHO="" D_TEXT="" D_SHOWN=0 D_SLANT=0
 # what the player is called.  A scene says `mc: ...` and the box shows whatever
 # was typed on the title screen; without a title screen it stays "MC".
 # (set by --player during option parsing, so the default here must not clobber it)
@@ -1081,7 +1081,15 @@ v_say() {
 MOTION="" MOTION_NEXT=""
 }
 
-v_text() { show_line "" "$(_expand_names "$*")"; }
+v_text() { D_SLANT=0; show_line "" "$(_expand_names "$*")"; }
+
+v_slanted() {
+    local sub=${1:-}
+    if [[ $sub == text ]]; then shift; fi
+    D_SLANT=1
+    show_line "" "$(_expand_names "$*")"
+    D_SLANT=0
+}
 
 # ---- keyboard --------------------------------------------------------------
 # Waiting for a key means putting the terminal in raw mode.  Note the reading is
@@ -2222,7 +2230,11 @@ _dialogue_frame() {
             elif (( i - 1 <= ${#lines[@]} )); then
                 line=${lines[$(( i - 2 ))]}
                 seg=$(( $(_cells "$line") + 2 ))
-                out+="|  "$BOX_WHITE"$line$BOX_PINK"
+                if (( D_SLANT )); then
+                    out+="|  "$BOX_WHITE$'\e[3m'"$line"$'\e[23m'"$BOX_PINK"
+                else
+                    out+="|  "$BOX_WHITE"$line$BOX_PINK"
+                fi
                 (( seg < BODY_W )) && out+=$(_blank $(( BODY_W - seg )))
                 out+="|"
             else
@@ -2376,6 +2388,7 @@ _run_line() {
         stopintrude) v_stopintrude $rest ;;
         say)      v_say "$rest" ;;
         text)     v_text "$rest" ;;
+        slanted)  v_slanted "$rest" ;;
         pause)    v_pause $rest ;;
         clear)    v_clear ;;
         allhide)  v_allhide ;;
