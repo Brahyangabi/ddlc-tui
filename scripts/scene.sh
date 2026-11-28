@@ -127,6 +127,12 @@ SEAT=0            # bumped on every cast, so drawing order is stable
 # a little when she has the floor.  A_SCALE is 1 for the one speaking and
 # SPEAK_IDLE for the rest.
 SPEAK_IDLE=0.94
+# The art is dithered: a flat patch of wall is thirty shades a couple of levels
+# apart, so the renderer sends a fresh colour escape for almost every cell and a
+# frame is mostly escape bytes.  Snapping channels to this step merges those
+# runs.  The difference is invisible on screen; it is roughly a third of the
+# frame size.  1 disables it and gives the file's exact colours.
+QSTEP=${DDLC_QSTEP:-12}
 WHO_SPEAKS=""     # the character holding the floor, or "" for narration
 # the dialogue currently showing.  Kept as state, not just printed once, because
 # every animation redraws the scene and must paint the box back over the top.
@@ -186,12 +192,35 @@ _plan=""
 # Draw the current state.  The plan file lists the layers in draw order, and the
 # renderer composites them into one frame -- one write per frame, like
 # appear.sh, so a busy scene costs the same as a quiet one.
+# The background is the same bytes every frame, and at 197x55 it is the single
+# most expensive thing here to parse and emit: it is dithered, so almost every
+# cell carries its own colour escape.  Rendering it once per scene and replaying
+# the stored bytes is what makes a tween affordable.
+_bg_key() { printf '%s|%s|%s|%s|%s' "$BG" "$COLS" "$ROWS" "$QSTEP" "$DDLC_ROOT"; }
+
+_bg_render() {
+    local cache=$_plan.bg
+    local key; key=$(_bg_key)
+    if [[ -f $cache && $(cat "$cache.key" 2>/dev/null) == "$key" ]] && [[ -s $cache ]]; then
+        return 0
+    fi
+    local bplan=$_plan.bgplan
+    printf 'bg 1\n' > "$bplan"
+    LC_ALL=C awk -v PLAN="$bplan" -v TCOLS="$COLS" -v TROWS="$ROWS" -v QSTEP="$QSTEP" \
+        -f "$here/lib/render.awk" "$bplan" "$BG" > "$cache"
+    printf '%s' "$key" > "$cache.key"
+}
+
 draw() {
     local f plan=$_plan name x y w
     : > "$plan"
     files=()
     if [[ -n $BG ]]; then
-        files+=("$BG"); printf 'bg 1\n' >> "$plan"
+        _bg_render
+        # Replay the cached background, then overdraw the characters on top.
+        # One read of the whole file with tr beats a bash loop over every row:
+        # strips the record separator and the CRs in one pass.
+        tr -d "\036\r" < "$_plan.bg"
     fi
     # left to right, so the rightmost character overlaps the one behind her
     local order
@@ -199,39 +228,44 @@ draw() {
                 [[ ${A_ALPHA[$name]%%%.*} != 0 || ${A_ALPHA[$name]} != 0 ]] || continue
                 printf '%s %s\n' "${A_POS[$name]}" "$name"
             done | sort -n | awk '{print $2}')
+    # One awk for every actor's placement: this used to be six awk spawns per
+    # character per frame, and the forks cost more than the arithmetic.
+    local placelist="" key
     for name in $order; do
-        local key=${A_VAR[$name]} sc w ink_l ink_b x y
+        key=${A_VAR[$name]}
         [[ -n ${INK_L[$key]:-} ]] || _measure "$key"
-        sc=$(awk -v s="${A_SCALE[$name]}" -v b="${BASE_SCALE[$name]:-1}" \
-             'BEGIN{ printf "%.6f", s * b }')
-        w=$(sprite_width "$key" "$key")
+        placelist+="$name|${A_SCALE[$name]}|${BASE_SCALE[$name]:-1}|${A_POS[$name]}|${A_ALPHA[$name]}|${INK_L[$key]}|${INK_B[$key]}|${FILE_H[$key]}"$'\n'
+    done
+    local i=0
+    while IFS='|' read -r name sc_ b_ p_ a_ il_ ib_ fh_; do
+        [[ -n $name ]] || continue
 
         # A_POS is the fraction of the screen the character's leftmost *ink*
         # column sits at.  The file carries padding to the left of that, which
         # has to be subtracted -- and the padding scales with the art.
-        ink_l=$(awk -v l="${INK_L[$key]}" -v s="$sc" 'BEGIN{ printf "%d", (l - 1) * s + 0.5 }')
-        x=$(awk -v p="${A_POS[$name]}" -v c="$COLS" -v pad="$ink_l" \
-            'BEGIN{ printf "%d", p * c - pad }')
-
-        # ...and she stands on the floor by the bottom of her ink, not the
-        # bottom of the file.  This has to use the *animated* scale $sc, not her
-        # base scale: with the base scale she rises off the floor as she grows.
-        ink_b=$(awk -v b="${INK_B[$key]}" -v s="$sc" -v fh="${FILE_H[$key]}" \
-                'BEGIN{ printf "%d", (fh - b) * s + 0.5 }')
-        # the renderer puts sprite row y at LY+y-1, so the file's last row lands
-        # on ROWS only when LY = ROWS - height + 1.  Without the +1 she stands
-        # one row above the floor, which reads as floating.
-        local fh_s
-        fh_s=$(awk -v h="${FILE_H[$key]}" -v s="$sc" 'BEGIN{ printf "%d", h * s + 0.5 }')
-        y=$(( ROWS - fh_s + ink_b + 1 ))
-
+        # She also stands on the floor by the bottom of her ink, not the bottom
+        # of the file: the animated scale is what keeps her feet down as she
+        # grows.  And the renderer puts sprite row y at LY+y-1, so the last row
+        # lands on ROWS only when LY = ROWS - height + 1; without the +1 she
+        # stands one row up, which reads as floating.
+        read -r x y sc <<< "$(awk -v s="$sc_" -v b="$b_" -v p="$p_" -v c="$COLS" \
+            -v l="$il_" -v ib="$ib_" -v fh="$fh_" -v r="$ROWS" 'BEGIN{
+                sc = s * b
+                pad = (l - 1) * sc + 0.5
+                x = p * c - int(pad)
+                inkb = int((fh - ib) * sc + 0.5)
+                fhs = int(fh * sc + 0.5)
+                y = r - fhs + inkb + 1
+                printf "%d %d %.6f", int(x), y, sc
+            }')"
+        key=${A_VAR[$name]}
         files+=("$key")
-        printf 'sp %d %s %s %s %s %s\n' "${#files[@]}" "$name" "$x" "$y" \
-            "$sc" "${A_ALPHA[$name]}" >> "$plan"
-    done
+        i=$(( i + 1 ))
+        printf 'sp %d %s %s %s %s %s\n' "$i" "$name" "$x" "$y" "$sc" "$a_" >> "$plan"
+    done <<< "$placelist"
     (( ${#files[@]} )) || { draw_dialogue; return 0; }
-    LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
-        -v HASKEY=1 -v KEYFLOOD=1 -v KEYR=0 -v KEYG=0 -v KEYB=0 \
+    LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" -v NOBG=1 \
+        -v HASKEY=1 -v KEYFLOOD=1 -v KEYR=0 -v KEYG=0 -v KEYB=0 -v QSTEP="$QSTEP" \
         -f "$here/lib/render.awk" "$plan" "${files[@]}" |
         while IFS= read -r line; do
             [[ $line == $'\x1e' ]] && continue
@@ -930,7 +964,7 @@ draw_dialogue() {
 # ---- main ------------------------------------------------------------------
 _plan=$(mktemp "${TMPDIR:-/tmp}/ddlc-scene.XXXXXX") || die "cannot create a temp file"
 cleanup() {
-    rm -f "$_plan"
+    rm -f "$_plan" "$_plan.bg" "$_plan.bg.key" "$_plan.bgplan"
     _tty_restore
     printf '%s[0m%s[?25h' "$ESC" "$ESC"
     tput cnorm 2>/dev/null || true

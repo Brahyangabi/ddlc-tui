@@ -65,6 +65,35 @@ function sagr(kind, id, alpha,   r, g, b, key) {
     return ASD[key]
 }
 
+# sagr() assumes the cell really needs a new escape.  These art files are
+# dithered, so a flat area is thirty shades a couple of levels apart and every
+# cell looks like a change.  Snapping each channel to a coarse step and mapping
+# that back to a palette id means neighbouring cells share an id, so the escape
+# is sent once for a run instead of once per cell.  It is applied at draw time
+# only: the source art is untouched, and QSTEP=1 gives the exact colours back.
+# rounding a channel up can land past 255; a terminal will not take that
+function clampb(v) {
+    if (v < 0) return 0
+    if (v > 255) return 255
+    return v
+}
+
+function qid(id) {
+    local _;
+    if (QSTEP <= 1) return id
+    if (id == 0) return 0
+    if (id in QMAP) return QMAP[id]
+    _ = int(PR[id] / QSTEP + 0.5) "," int(PG[id] / QSTEP + 0.5) "," int(PB[id] / QSTEP + 0.5)
+    if (_ in QBACK) { QMAP[id] = QBACK[_]; return QMAP[id] }
+    qn++
+    PR[qn] = clampb(int(PR[id] / QSTEP + 0.5) * QSTEP)
+    PG[qn] = clampb(int(PG[id] / QSTEP + 0.5) * QSTEP)
+    PB[qn] = clampb(int(PB[id] / QSTEP + 0.5) * QSTEP)
+    QBACK[_] = qn
+    QMAP[id] = qn
+    return qn
+}
+
 function at(row, col) {
     if (row < 1) row = 1
     if (col < 1) col = 1
@@ -176,6 +205,9 @@ BEGIN {
     TCOLS = TCOLS + 0
     TROWS = TROWS + 0
     HASKEY = HASKEY + 0
+    NOBG = NOBG + 0
+    QSTEP = QSTEP + 0; if (QSTEP < 1) QSTEP = 1
+    qn = NPAL
     KEYFLOOD = KEYFLOOD + 0
     KEYR = KEYR + 0; KEYG = KEYG + 0; KEYB = KEYB + 0
     DY[0] = -1; DX[0] = 0; DY[1] = 1; DX[1] = 0
@@ -212,7 +244,7 @@ END {
         if (W[f] == 0 || H[f] == 0) continue
         h = H[f]; w = W[f]
 
-        if (LKIND[L] == "bg") {
+        if (LKIND[L] == "bg" && !NOBG) {
             for (y = 1; y <= h; y++) {
                 if (TROWS > 0 && y > TROWS) break
                 out = at(y, 1)
@@ -227,15 +259,20 @@ END {
                     if (TCOLS > 0 && x >= TCOLS) break
                     if (!((y, x, f) in GL)) { out = out " "; continue }
                     g = GL[y, x, f]
-                    if (GF[y, x, f] != cf) {
-                        out = out sagr("f", GF[y, x, f], 1); cf = GF[y, x, f]
+                    fq = qid(GF[y, x, f]); bq = qid(GB[y, x, f])
+                    if (fq != cf) {
+                        out = out sagr("f", fq, 1); cf = fq
                     }
-                    if (GB[y, x, f] != cb) {
-                        out = out sagr("b", GB[y, x, f], 1); cb = GB[y, x, f]
+                    if (bq != cb) {
+                        out = out sagr("b", bq, 1); cb = bq
                     }
                     out = out ((g == "") ? " " : g)
                 }
-                printf "%s%s\n", out, ESC "[0m"
+                # no reset here: forcing a clean slate every row means the next
+                # row re-sends its first colour, and this art changes colour
+                # every cell, so that is a whole extra escape per row for
+                # nothing.  Layers that need one emit it themselves.
+                printf "%s\n", out
             }
             continue
         }
@@ -286,11 +323,12 @@ END {
                     if (rx < 1) { x++; continue }
                     sx = SX[x]
                     if (!((sy, sx, f) in GL) || iskey(sy, sx, f)) break
-                    if (GF[sy, sx, f] != cf) {
-                        row = row sagr("f", GF[sy, sx, f], a); cf = GF[sy, sx, f]
+                    fq = qid(GF[sy, sx, f]); bq = qid(GB[sy, sx, f])
+                    if (fq != cf) {
+                        row = row sagr("f", fq, a); cf = fq
                     }
-                    if (GB[sy, sx, f] != cb) {
-                        row = row sagr("b", GB[sy, sx, f], a); cb = GB[sy, sx, f]
+                    if (bq != cb) {
+                        row = row sagr("b", bq, a); cb = bq
                     }
                     row = row ((GL[sy, sx, f] == "") ? " " : GL[sy, sx, f])
                     x++
@@ -300,6 +338,6 @@ END {
             if (row != "") printf "%s\n", row
         }
     }
-    printf "%s\n", RSCH
+    if (!NOBG) printf "%s\n", RSCH
     fflush()
 }

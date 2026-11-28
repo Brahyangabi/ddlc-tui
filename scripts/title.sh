@@ -95,6 +95,8 @@ menu_label() {
 FONT_ON=$'\e[1m\e[38;2;255;255;255m'    # bold, white
 FONT_OFF=$'\e[22m\e[38;2;200;200;210m'  # normal, dim
 FONT_ERR=$'\e[22m\e[38;2;220;60;60m'
+esc_rev=$'\e[7m'        # reverse video: the typing caret
+esc_revoff=$'\e[27m'
 
 SEL=-1                 # nothing selected at first
 DRAWN_SEL=-2           # what the menu on screen reflects
@@ -183,8 +185,11 @@ _paint_name() {
     local used; used=$(_cells "$field")
     out+=$'\e'"[${frow};${left}H${body}|"
     out+=$'\e'"[38;2;255;255;255m$field"
+    # the caret is one cell either way: reversed when typing, plain when the OK
+    # row has the focus.  Emitting nothing here used to shorten the row and pull
+    # the right wall one cell left.
     if (( NAME_FOCUS )); then
-        out+=$'\e[7m'$'\e[27m'
+        out+=$esc_rev" "$esc_revoff
     else
         out+=$'\e[0m'"$body "
     fi
