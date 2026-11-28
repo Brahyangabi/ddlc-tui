@@ -352,7 +352,12 @@ tween() {
         A_ALPHA[$name]=${T_ALPHA[$name]:-0}
         A_POS[$name]=${T_POS[$name]:-0}
         A_SCALE[$name]=${T_SCALE[$name]:-1}
-        if awk -v a="${A_ALPHA[$name]}" 'BEGIN{exit !(a <= 0.001)}'; then
+        # Only forget someone who is not coming back.  A hidden character has
+        # alpha 0 as well, but she still exists -- `unhide` and `cast` both need
+        # her art, her place and her size.  Dropping A_VAR here is what made a
+        # hidden Sayori vanish from the scene for good.
+        if awk -v a="${A_ALPHA[$name]}" 'BEGIN{exit !(a <= 0.001)}' && \
+           [[ -z ${HIDDEN[$name]:-} ]]; then
             unset 'A_VAR[$name]' 'A_POS[$name]' 'A_ALPHA[$name]' 'A_SCALE[$name]' \
                   'S_POS[$name]' 'S_ALPHA[$name]' 'S_SCALE[$name]' \
                   'T_POS[$name]' 'T_ALPHA[$name]' 'T_SCALE[$name]'
@@ -987,10 +992,8 @@ _dlg_text_rows() {
     # typing -- otherwise the previous speaker's name sits over the animation and
     # only disappears when the finished frame is repainted.
     if (( DLG_NO_PLATE )); then
-        for (( row = PLATE_T; row < BOX_T; row++ )); do
-            (( row >= 1 )) || continue
-            out+=$'\e'"[${row};${BOX_L}H"$(_erase_w)
-        done
+        # one row: the name sits directly on top of the frame
+        (( NAME_T >= 1 )) && out+=$'\e'"[${NAME_T};${BOX_L}H"$(_erase_w)
     fi
     for (( row = BOX_T + 1; row < BOX_B; row++ )); do
         i=$(( row - BOX_T ))                     # 1..BODY_H-1
@@ -1022,7 +1025,7 @@ _typewriter() {
     D_WHO=$who; D_TEXT=$text; D_SHOWN=1
     local plate=0 shown_name
     shown_name=$(_real_name "$who")
-    (( ${#shown_name} > 0 )) && plate=$(( $(_cells "$shown_name") + 2 ))
+    (( ${#shown_name} > 0 )) && plate=$(( $(_cells "$shown_name") + 3 ))
     _box_geom "$plate"
     _dlg_wrap
     DLG_NO_PLATE=$(( plate == 0 ))      # so the typing clears a stale plate
@@ -1224,8 +1227,11 @@ _box_geom() {
     BOX_B=$(( BOX_T + BODY_H + 1 ))
     (( BOX_B > ROWS )) && BOX_B=$ROWS
 
-    PLATE_T=$(( BOX_T - PLATE_H ))     # the plate's rule
-    NAME_T=$(( PLATE_T + 1 ))          # the name, on the row under it
+    # Only the name sits above the frame; there is no rule over it.  Drawing one
+    # put a second, shorter rule on the box's own top row, which showed up as a
+    # gap running past the end of the dialogue box.
+    NAME_T=$(( BOX_T - 1 ))
+    PLATE_T=$(( NAME_T - 1 ))          # kept for the erase path; may be 0
     PLATE_W=$pw
     (( PLATE_W > BODY_W - 2 )) && PLATE_W=$(( BODY_W - 2 ))
 }
@@ -1290,19 +1296,15 @@ _dialogue_frame() {
 
     local out="" plate=0 shown_name
     shown_name=$(_real_name "$D_WHO")
-    (( ${#shown_name} > 0 )) && plate=$(( $(_cells "$shown_name") + 2 ))
+    (( ${#shown_name} > 0 )) && plate=$(( $(_cells "$shown_name") + 3 ))
     _box_geom "$plate"
     # no room for a plate above the frame (a very short terminal): drop it
     # rather than push the name into the box or off the screen
     (( plate > 0 && PLATE_T < 1 )) && { plate=0; PLATE_W=0; }
     # narration has no name, so it must not inherit the last one.  The old plate
     # rows are cleared as part of this frame, not left to be overwritten later.
-    if (( plate == 0 )); then
-        local _r
-        for (( _r = PLATE_T; _r < BOX_T; _r++ )); do
-            (( _r >= 1 )) || continue
-            out+=$'\e'"[${_r};${BOX_L}H"$(_erase_w)
-        done
+    if (( plate == 0 )) && (( NAME_T >= 1 )); then
+        out+=$'\e'"[${NAME_T};${BOX_L}H"$(_erase_w)
     fi
 
     local -a lines=()
@@ -1323,12 +1325,10 @@ _dialogue_frame() {
     # width in black, which painted a black bar across the background for the
     # whole rest of the row.
     if (( plate > 0 )); then
-        out+=$'\e'"[${PLATE_T};${BOX_L}H"$BOX_BLACK$BOX_WHITE
-        out+="+"$(_dash "$PLATE_W")"+"
         out+=$'\e'"[${NAME_T};${BOX_L}H"
-        out+=$BOX_BLACK$BOX_WHITE"| "$shown_name
-        out+=$(_blank $(( PLATE_W - $(_cells "$shown_name") - 1 )))
-        out+=" |"
+        out+=$BOX_BLACK$BOX_WHITE"| "$shown_name$BOX_BLACK" |"
+        # whatever used to be to the right of the name is not this line's plate
+        out+=$'\e'"[K"
     fi
 
     # Every row is exactly BOX_W cells.  Getting this wrong is invisible on the
