@@ -69,8 +69,6 @@ scene.sh vocabulary -- a scene file is one directive per line
                           or a 0..1 fraction of the screen
   appear CHAR [POS]       fade in where she is (or at POS)
   leave CHAR              fade out where she is
-  enter CHAR SIDE         slide in from the edge (left/right), then stand
-  exit CHAR SIDE          slide out to the edge
   enter CHAR SIDE         slide in from an edge (left/right) to the nearest
                           spot where her whole body fits without overlapping
                           anyone; she leaves the way she came by default
@@ -78,6 +76,7 @@ scene.sh vocabulary -- a scene file is one directive per line
   stopintrude CHAR [SIDE] the exit half alone: she is already on screen from an
                           earlier enter, and now slides away.  Use this when
                           she has dialogue while she is there.
+  exit CHAR [SIDE]        slide out; defaults to the edge she came in by
   move CHAR POS           slide to POS (same values as place)
   say CHAR: TEXT          dialogue
   text TEXT               narration
