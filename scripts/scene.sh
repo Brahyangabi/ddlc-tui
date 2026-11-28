@@ -212,9 +212,12 @@ draw() {
         # base scale: with the base scale she rises off the floor as she grows.
         ink_b=$(awk -v b="${INK_B[$key]}" -v s="$sc" -v fh="${FILE_H[$key]}" \
                 'BEGIN{ printf "%d", (fh - b) * s + 0.5 }')
+        # the renderer puts sprite row y at LY+y-1, so the file's last row lands
+        # on ROWS only when LY = ROWS - height + 1.  Without the +1 she stands
+        # one row above the floor, which reads as floating.
         local fh_s
         fh_s=$(awk -v h="${FILE_H[$key]}" -v s="$sc" 'BEGIN{ printf "%d", h * s + 0.5 }')
-        y=$(( ROWS - fh_s + ink_b ))
+        y=$(( ROWS - fh_s + ink_b + 1 ))
 
         files+=("$key")
         printf 'sp %d %s %s %s %s %s\n' "${#files[@]}" "$name" "$x" "$y" \
