@@ -3,11 +3,11 @@
 # Written the way the runtime wants it: quotes are added by the display layer,
 # <mc> expands to the player's name, and `text` is the protagonist's narration.
 #
-# Two pieces of art are still placeholders in this checkout: the `residential`
-# background and most of Sayori's poses.  A missing background or pose is a
-# warning, not a crash, so the scene runs as-is and picks them up when the files
-# land -- drop them in bgs/residential.ans and sprites/sayori/*.ans, or point
-# DDLC_ROOT at a tree that has them.
+# Placeholder art in this checkout: the `residential` background and most of
+# Sayori's poses.  A missing background or pose is a warning, not a crash, so the
+# scene runs as-is and picks them up when the files land -- drop them in
+# bgs/residential.ans and sprites/sayori/*.ans, or point DDLC_ROOT at a tree
+# that has them.
 
 bg residential
 playmusic 1.02
@@ -32,7 +32,6 @@ text However, I just sigh and idle in front of the crosswalk and let Sayori catc
 unveil sayori
 sayori pose ori15
 unhide sayori
-
 sayori pose ori15
 sayori pose ori16: Haaahhh...haaahhh...
 sayori: I overslept again!
@@ -57,7 +56,6 @@ text As we draw near, the streets become increasingly speckled with other studen
 
 sayori pose sayy39
 cast sayori
-
 sayori pose sayy39: By the way, <mc>...
 sayori: Have you decided on a club to join yet?
 mc: A club?
@@ -82,3 +80,99 @@ sayori: Don't make me keep worrying about you...
 mc: Alright, alright...
 mc: I'll look at a few clubs if it makes you happy.
 mc: No promises, though.
+
+sayori pose say8: Will you at least promise me you'll try a little?
+mc: Yeah, I guess I'll promise you that.
+sayori pose ori18: Yaay~
+
+text Why do I let myself get lectured by such a carefree girl?
+
+text More than that, I'm surprised I even let myself relent to her.
+
+text I guess seeing her worry so much about me makes me want to ease her mind at least a little bit-even if she does exaggerate everything inside of her head.
+
+cast none
+
+# the old background fades out before the new one fades in
+bg class
+
+hide sayori
+cast sayori
+
+text The school day is as ordinary as ever, and it's over before I know it.
+
+text After I pack up my things, I stare blankly at the wall, looking for an ounce of motivation.
+
+mc: Clubs...
+
+text Sayori wants me to check out some clubs.
+
+text I guess I have no choice but to start with the anime club...
+
+sayori: Hellooo?
+sayori pose say2
+unhide Sayori
+sayori pose say2
+
+mc: Sayori...?
+
+text Sayori must have come into the classroom while I was spacing out.
+
+text I look around and realize that I'm the only one left in the classroom.
+
+sayori pose say1: I thought i'd catch you coming out of the classroom, but I saw you just sitting here and spacing out, so I came in.
+sayori: honestly, you're even worse than me sometimes... I'm impressed!
+mc: You don't need to wait up for me if it's going to make you late to your own club.
+
+sayori pose say25: Well, I thought you might need some encouragement, so I thought, you know...
+mc: Know what?
+
+sayori pose say1: Well, that you could come to my club!
+mc: Sayori...
+
+sayori pose ori18: Yeah??
+mc: ...There is no way I'm going to your club.
+
+natsuki pose 3c: Eeeehhhhh?! Meanie!
+
+text Sayori is vice president of the Literature Club.
+
+text Not that I was ever aware that she had any interest in literature.
+
+text In fact, I'm 99% sure she only did it because she thought it would be fun to help start a new club.
+
+text Since she was the first one to show interest after the one who proposed the club, she inherited the title Vice President.
+
+text That said, my interest in literature is guaranteed to be even less.
+
+mc: Yeah. I'm going to the anime club.
+
+sayori pose say7: C'mon, please?
+mc: Why do you care so much, anyway?
+
+sayori pose 3b: Well...
+sayori: I kind of told the club yesterday I would bring in a new member...
+sayori: And Natsuki made cupcakes and everything...
+sayori: Ehehe...
+mc: Don't make promises you can't keep!
+
+text I can't tell if Sayori is really that much of an airhead, or if she's so cunning as to have planned all of this out.
+
+text I let out a long sigh.
+
+mc: Fine... I'll stop by for a cupcake, okay?
+
+# a very quick hop as the line lands, with the pose change, and then she is gone
+sayori pose ori18 jumps: Yes!  Let's go~!
+
+cast none
+bg corridor
+stopmusic
+
+text And thus, today marks the day I sold my soul for a cupcake.
+
+text I dejectedly follow Sayori across the school and upstairs-a section of the school I rarely visit, being generally used for third-year classes and activities.
+
+text Sayori, full of energy, swings open the classroom door.
+
+next second-scene-act1.txt

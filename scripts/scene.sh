@@ -34,8 +34,14 @@ export DDLC_ROOT
 ESC=$'\e'
 die()  { printf 'scene.sh: %s\n' "$1" >&2; exit "${2:-1}"; }
 # A missing piece of art is a warning, not a failure: the script is written
-# before the files are all there.  Say it once so it is not silently wrong.
-warn() { printf 'scene.sh: %s\n' "$1" >&2; }
+# before the files are all there.  Say it once so it is not silently wrong --
+# but not over the art.  While the screen is being animated stderr shares the
+# terminal with the frame, so a warning written mid-scene lands across the
+# picture; they are collected and printed on the way out instead.
+WARNINGS=()
+warn() {
+    if [[ -t 1 ]]; then WARNINGS+=("$1"); else printf 'scene.sh: %s\n' "$1" >&2; fi
+}
 
 # ---- options ---------------------------------------------------------------
 SCENE=""
@@ -43,6 +49,8 @@ FPS=60
 FRAMES=6
 MOVE_MS=240
 APPEAR_MS=160
+BG_FADE_MS=700   # how long a background takes to cross-fade into the next one
+SCENE_FADE_MS=1000  # the black the stage goes through between scenes
 COLS=0
 ROWS=0
 WAIT=1          # dialogue waits for space/enter; --no-wait plays it through
@@ -115,6 +123,13 @@ scene.sh vocabulary -- a scene file is one directive per line
                             natsuki pose HandsOnWaist2: It's not like I made
                           the second one changes pose and says the line in the
                           same breath, which is how DDLC does it.
+  jump CHAR [MS]          a quick hop: up and back down, once
+  next FILE               fade to black and continue in another scene file
+                          (`next second-scene-act1.txt`, or a path)
+  sayori hide: TEXT       she says it and is gone -- the line stays on screen
+                          while she leaves.  Also `pose X hide: TEXT`.
+  sayori pose X jumps: T  a hop, then the line.  The word after the pose is a
+                          motion; without one the pose is applied silently.
   (the player is `mc: ...`; scene.sh --player NAME sets what the box shows)
   clear                   empty the screen (characters leave)
   allhide                 clear characters but keep the background
@@ -143,6 +158,8 @@ fi
 # at most one of each.  A_POS is her *target* left-edge fraction, S_POS the
 # value the current animation started from; the tween walks between them.
 BG=""
+BG_FROM=""          # the background being faded out from, if any
+BG_LAYER=""         # the exact bytes draw() should use for the stage, when set
 declare -A A_VAR=() A_POS=() A_ALPHA=() A_SCALE=()
 # characters taken off stage by `hide`: still able to talk, not drawn
 declare -A HIDDEN=()
@@ -150,6 +167,10 @@ declare -A HIDDEN=()
 declare -A PENDING_POSE=()
 # the pose from a "<char> pose X: line" directive, consumed by the next show_line
 SAY_POSE="" SAY_POSE_NEXT=""
+# `sayori hide: ...` -- she is gone the moment the line lands
+SAY_HIDE=""
+# `pose X jumps: ...` -- a one-shot hop, played before the line is typed
+MOTION="" MOTION_NEXT=""
 # set by _speaker when it repainted, so show_line knows whether a pose change
 # still needs one
 SPOKE_DREW=0
@@ -159,6 +180,9 @@ SPOKE_DREW=0
 declare -A BASE_SCALE=() ENTER_SIDE=() ENTER_POS=()
 declare -A S_POS=() S_ALPHA=() S_SCALE=()
 declare -A T_POS=() T_ALPHA=() T_SCALE=()
+# a temporary vertical offset in rows, for a hop.  Not animation state: it is
+# cleared as soon as the hop is over.
+declare -A A_BOB=()
 SEAT=0            # bumped on every cast, so drawing order is stable
 # DDLC shrinks whoever is not talking: she keeps her idle size, and steps forward
 # a little when she has the floor.  A_SCALE is 1 for the one speaking and
@@ -317,6 +341,8 @@ draw() {
         key=${A_VAR[$name]}
         files+=("$key")
         i=$(( i + 1 ))
+        # a hop is a temporary lift of the drawn row, not a change of position
+        y=$(( y - ${A_BOB[$name]:-0} ))
         printf 'sp %d %s %s %s %s %s\n' "$i" "$name" "$x" "$y" "$sc" "$a_" >> "$plan"
     done <<< "$placelist"
     # Build the whole frame in a buffer and write it once.  When the layers are
@@ -324,10 +350,10 @@ draw() {
     # characters land over last frame's box, then the box is repainted over
     # them, and the eye sees it flicker.  One write means one repaint.
     local frame=""
-    if [[ -n $BG ]]; then
+    if [[ -n $BG || -n ${BG_FROM:-} ]]; then
         # every row opens with its own cursor move, so the row newlines have to
         # go too: a written newline scrolls the screen (see appear.sh)
-        frame+=$(tr -d "\036\r\n" < "$_plan.bg")
+        frame+=${BG_LAYER:-$(tr -d "\036\r\n" < "$_plan.bg")}
     fi
     # The plate rows are repainted with the stage *before* the cast is drawn, not
     # after.  They are two rows of background that the characters stand in front
@@ -343,6 +369,82 @@ draw() {
     fi
     frame+=$(_dialogue_frame)   # the box lives over the scene, not in it
     printf '%s' "$frame"
+}
+
+# Cross-fade the stage into a new background.  The old art is rendered as it is;
+# the new one is mixed in as a colour overlay, so cells carry on darkening into
+# the new picture instead of one image being swapped for another.  Done in one
+# pass here rather than in draw(), because it is a transition, not a state.
+_bg_fade() {
+    local to=$1 tmp oldplan
+    tmp=${_plan}.fade
+    oldplan=${_plan}.fadeplan
+    # what is on screen now, in the same layer format draw() would have used
+    if [[ -n $BG && -s $_plan.bg ]]; then
+        BG_LAYER=$(tr -d "\036\r\n" < "$_plan.bg")
+    else
+        BG_LAYER=""
+    fi
+    printf 'bg 1 %s 0\n' "$to" > "$oldplan"
+    LC_ALL=C awk -v PLAN="$oldplan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
+        -f "$here/lib/render.awk" "$oldplan" "$to" > "$tmp" 2>/dev/null || return 1
+    local frames=$FRAMES i t layer
+    (( frames > 0 )) || frames=1
+    for (( i = 1; i <= frames; i++ )); do
+        t=$(awk -v i="$i" -v n="$frames" 'BEGIN{printf "%.6f", i / n}')
+        layer=$BG_LAYER
+        if [[ -n $layer ]]; then
+            layer+=$(tr -d "\036\r\n" < "$tmp")
+        else
+            layer=$(tr -d "\036\r\n" < "$tmp")
+        fi
+        BG_LAYER=$layer
+        draw
+        (( i < frames )) && sleep "$(awk -v ms="$BG_FADE_MS" -v n="$frames" \
+            'BEGIN{printf "%.3f", ms / 1000 / n}')"
+    done
+    BG_LAYER=""
+    rm -f "$tmp" "$oldplan"
+}
+
+# Fade the stage out where there is nothing to fade *to* -- the next room has no
+# art yet.  Same mix as a cross-fade, run to zero: the picture darkens and is
+# gone, so a missing background reads as a fade rather than a hole.
+_bg_fade_out() {
+    local tmp=${_plan}.fadeout plan=${_plan}.fadeoutplan frames=$FRAMES i a
+    [[ -n $BG && -s $_plan.bg ]] || return 0
+    (( frames > 0 )) || frames=1
+    for (( i = 1; i <= frames; i++ )); do
+        a=$(awk -v i="$i" -v n="$frames" 'BEGIN{printf "%.4f", 1 - i / n}')
+        printf 'bg 1 %s %s\n' "$BG" "$a" > "$plan"
+        LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
+            -f "$here/lib/render.awk" "$plan" "$BG" 2>/dev/null | tr -d "\036\r\n" > "$tmp"
+        BG_LAYER=$(cat "$tmp")
+        draw
+        sleep "$(awk -v ms="$BG_FADE_MS" -v n="$frames" \
+            'BEGIN{printf "%.3f", ms / 1000 / n}')"
+    done
+    BG_LAYER=""
+    rm -f "$tmp" "$plan"
+}
+
+# Fade the whole stage (background and cast) through black, repaint, fade back.
+# Used between scenes, where a cross-fade would read as "she walked into a
+# different room" rather than "the scene changed".
+_scene_fade() {
+    local frames=$FRAMES i t
+    (( frames > 0 )) || frames=1
+    if (( ! WAIT )) || [[ ! -t 1 ]]; then
+        BG_LAYER=""
+        return 0
+    fi
+    for (( i = 1; i <= frames; i++ )); do
+        t=$(awk -v i="$i" -v n="$frames" 'BEGIN{printf "%.6f", i / n}')
+        # the cast goes with it: this is a blackout, not a background change
+        printf '\e[0m\e[48;2;0;0;0m'
+        (( i < frames )) && sleep "$(awk -v ms="$SCENE_FADE_MS" -v n="$frames" \
+            'BEGIN{printf "%.3f", ms / 1000 / n}')"
+    done
 }
 
 # ---- timing ----------------------------------------------------------------
@@ -435,11 +537,27 @@ v_bg() {
         # Missing art should not end the scene: a script is written before every
         # last file exists.  Say so once and carry on with a blank stage.
         warn "no such background: $1 (have: $(ddlc_backgrounds | tr '\n' ' ')or none) -- drawing it empty"
+        # still fade the old art out: the script asked for a change of place,
+        # and an empty stage arriving with a snap reads as a bug
+        if [[ -n $BG ]] && (( WAIT )) && [[ -t 1 ]]; then
+            _bg_fade_out
+        fi
         BG=""
         draw
         return 0
     fi
-    BG=$REPLY
+    local to=$REPLY
+    # A background change cross-fades when there is something to fade from and
+    # the screen can be animated.  With --no-wait (or no tty) it is just a swap:
+    # nothing is watching, and a fade there only costs time.
+    if [[ -n $BG && $to != "$BG" ]] && (( WAIT )) && [[ -t 1 ]]; then
+        _bg_fade "$to" && BG=$to
+        [[ $BG == "$to" ]] || BG=$to
+        BG_FROM=""
+        draw
+        return 0
+    fi
+    BG=$to
     draw
 }
 
@@ -774,9 +892,17 @@ v_say() {
     text=${text# }
     text=$(_expand_names "$text")
     SAY_POSE=${SAY_POSE_NEXT:-}
+    SAY_HIDE=${SAY_HIDE_NEXT:-}
+    SAY_HIDE_NEXT=""
+    MOTION=${MOTION_NEXT:-}
+    MOTION_NEXT=""
     SAY_POSE_NEXT=""
     show_line "$who" "$text"
     SAY_POSE=""
+    SAY_HIDE=""
+    MOTION=""
+# `pose X jumps: ...` -- a one-shot hop, played before the line is typed
+MOTION="" MOTION_NEXT=""
 }
 
 v_text() { show_line "" "$(_expand_names "$*")"; }
@@ -1012,9 +1138,25 @@ show_line() {
         draw
         DLG_OVERRIDE=("${keep[@]}")
     fi
+    # a motion runs before the text starts, so the hop lands in time with the
+    # line appearing rather than after it has been read
+    if [[ -n $MOTION ]]; then
+        case ${MOTION,,} in
+            jump|jumps|hop) v_jump "${1-}" ;;
+            *) warn "unknown motion '$MOTION' (try: jumps)" ;;
+        esac
+        MOTION=""
+    fi
     _typewriter "$1" "$2"
     draw_dialogue "$1" "$2"
     _wait_key
+    # "she said it and was gone": the line stays on screen while she leaves, so
+    # the box does not blink.  A hide, not a leave -- DDLC cuts her out.
+    if [[ -n $SAY_HIDE && -n ${1-} ]]; then
+        local was=$D_WHO watcher=$D_TEXT
+        v_hide "$1"
+        D_WHO=$was; D_TEXT=$watcher; D_SHOWN=1
+    fi
 }
 
 # ---- typewriter -------------------------------------------------------------
@@ -1107,6 +1249,43 @@ _typewriter() {
     return 0
 }
 
+# jump CHAR [MS] -- a quick hop: up and back down, once.  DDLC animates her with
+# a little bounce when she is excited; at terminal scale that reads as two or
+# three frames of vertical travel, and any more than that is a float, not a hop.
+v_jump() {
+    local name=${1:-} ms=${2:-220}
+    name=$(ddlc_character_of "$name" 2>/dev/null || printf '%s' "$name")
+    [[ -n ${A_VAR[$name]:-} ]] || return 0
+    # Two rows: one is not a hop, it is a shiver.  The first and last frames are
+    # deliberately identical to where she already is, so the hop starts and ends
+    # on the sprite that is on screen and cannot leave her perched anywhere.
+    local up=2 i layer
+    local -a dy=(0 "$up" "$up" 0)
+    local frames=${#dy[@]}
+    snapshot
+    for (( i = 0; i < frames; i++ )); do
+        # The lift is applied to the row she is *drawn* on, so where she lives
+        # between frames is untouched.
+        A_BOB[$name]=${dy[i]}
+        draw
+        sleep "$(awk -v ms="$ms" -v n="$frames" \
+            'BEGIN{printf "%.3f", ms / 1000 / n}')"
+    done
+    A_BOB[$name]=0
+    draw
+}
+
+# next FILE  (alias `goto`) -- move on to another scene.  The stage fades to
+# black, the scene file takes over with a clean screen, and the new background
+# fades up: a place in the script to hand over, not a hard cut.
+SCENE_NEXT=""
+v_next() {
+    local to=${1:-}
+    [[ -n $to ]] || die "next wants a scene file"
+    [[ -r $to ]] || [[ -r $here/scenes/$to ]] || die "next: cannot read scene '$to'"
+    SCENE_NEXT=$to
+}
+
 v_playmusic() {
     local track=${1:-}
     [[ -n $track ]] || die "playmusic wants a track number, like 1.02"
@@ -1126,6 +1305,25 @@ v_stopmusic() {
 v_pose() {
     local name=${1:-} variant=${2:-}
     [[ -n $name && -n $variant ]] || die "pose wants CHAR POSE, like: pose natsuki HandsOnWaist2"
+    # A hidden character is still on stage -- she has art, a place and a size,
+    # she is just not drawn.  `hide`, `pose`, `unhide` is a sequence a scene
+    # writes on purpose (change the art while she is off screen), so a pose set
+    # while she is hidden must land on her, not be queued as "for when she walks
+    # on".  That queue is for characters who have not been cast at all.
+    local who; who=$(ddlc_character_of "$name" 2>/dev/null || printf '%s' "$name")
+    if [[ -n ${A_VAR[$who]:-} ]]; then
+        local want=$variant
+        [[ $variant == */* ]] || want=$who/$variant
+        if ! ddlc_resolve_sprite "$want"; then
+            (( $? == 2 )) && die "pose: '$want' is ambiguous: $(printf '%s ' $REPLY)"
+            warn "pose: no art called '$variant' for $name -- keeping the current one"
+            return 0
+        fi
+        A_VAR[$who]=$REPLY
+        # nothing to repaint while she is hidden; unhide will draw the new art
+        [[ -z ${HIDDEN[$who]:-} ]] && draw
+        return 0
+    fi
     if ! on_screen "$name"; then
         # She is not drawn yet -- hidden, or not cast at all.  Remember the pose
         # and apply it when she appears, instead of throwing it away: a scene
@@ -1460,6 +1658,13 @@ cleanup() {
     _tty_restore
     printf '%s[0m%s[?25h' "$ESC" "$ESC"
     tput cnorm 2>/dev/null || true
+    # the warnings held back during the scene, once the screen is the terminal's
+    # again and they cannot land on top of a frame
+    if (( ${#WARNINGS[@]} )); then
+        local w
+        for w in "${WARNINGS[@]}"; do printf 'scene.sh: %s\n' "$w" >&2; done
+        WARNINGS=()
+    fi
     return 0
 }
 trap cleanup EXIT
@@ -1483,8 +1688,28 @@ while IFS= read -r line || [[ -n $line ]]; do
     if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+pose[[:space:]]+([^:]+):[[:space:]]*(.*)$ ]]; then
         # the pose is applied by show_line before it paints, so she never shows
         # up in the old art
-        SAY_POSE_NEXT=${BASH_REMATCH[2]}
+        # "sayori pose ori18 jumps: ..." -- the word after the pose is a motion
+        # modifier, not part of the pose name.  (No `local` here: this is the
+        # main loop, not a function.)
+        POSE_TAIL=${BASH_REMATCH[2]}
+        SAY_POSE_NEXT=${POSE_TAIL%% *}
+        MOTION_NEXT=""
+        [[ $POSE_TAIL == *" "* ]] && MOTION_NEXT=${POSE_TAIL#* }
         v_say "${BASH_REMATCH[1]}: ${BASH_REMATCH[3]}"
+        continue
+    fi
+    # "sayori pose ori18 hide: Yes!  Let's go~!" -- a pose, the line, and she is
+    # gone.  Both forms are read before the plain shorthand, or "sayori hide"
+    # would be taken as the speaker's name.
+    if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+pose[[:space:]]+([^:[:space:]]+)[[:space:]]+hide:[[:space:]]*(.*)$ ]]; then
+        SAY_POSE_NEXT=${BASH_REMATCH[2]}
+        SAY_HIDE_NEXT=1
+        v_say "${BASH_REMATCH[1]}: ${BASH_REMATCH[3]}"
+        continue
+    fi
+    if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+hide:[[:space:]]*(.*)$ ]]; then
+        SAY_HIDE_NEXT=1
+        v_say "${BASH_REMATCH[1]}: ${BASH_REMATCH[2]}"
         continue
     fi
     if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+pose[[:space:]]+([^:[:space:]]+)$ ]]; then
@@ -1500,6 +1725,10 @@ while IFS= read -r line || [[ -n $line ]]; do
         continue
     fi
     verb=${line%% *}
+    # A script is written by a person.  `Unhide Sayori` and `unhide sayori` mean
+    # the same thing, and the error message should not be the thing that teaches
+    # it.  Character names are already matched case-insensitively.
+    verb=${verb,,}
     rest=""
     [[ $line == *" "* ]] && rest=${line#* }
     # shellcheck disable=SC2086
@@ -1527,9 +1756,28 @@ while IFS= read -r line || [[ -n $line ]]; do
         hide)       v_hide $rest ;;
         unhide)     v_unhide $rest ;;
         pose)       v_pose $rest ;;
+        jump)       v_jump $rest ;;
+        next|goto)  v_next $rest ;;
         *)        die "line $ln: don't know '$verb' (try --verbs)" ;;
     esac
 done < "$SCENE"
+
+# ---- hand over to the next scene ------------------------------------------
+# `next FILE` at the end of a scene is where it continues.  Blink out through
+# black, wipe the screen and start the next file fresh, so the handover reads as
+# a cut between scenes rather than a background change within one.
+if [[ -n $SCENE_NEXT ]]; then
+    [[ -r $SCENE_NEXT ]] || SCENE_NEXT=$here/scenes/$SCENE_NEXT
+    _scene_fade
+    if [[ -t 1 ]]; then printf '%s[H%s[2J' "$ESC" "$ESC"; fi
+    cleanup
+    trap - EXIT
+    set -- --fps "$FPS" --frames "$FRAMES" --move-ms "$MOVE_MS" \
+           --appear-ms "$APPEAR_MS" --player "$PLAYER_NAME" \
+           --cols "$COLS" --rows "$ROWS"
+    (( WAIT )) || set -- "$@" --no-wait
+    exec bash "$here/scene.sh" "$@" "$SCENE_NEXT"
+fi
 
 if [[ -t 1 ]]; then sleep 0.3; fi
 exit 0

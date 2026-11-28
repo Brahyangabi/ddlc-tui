@@ -205,7 +205,12 @@ BEGIN {
 
 # ---- the plan -------------------------------------------------------------
 FILENAME == PLAN {
-    if ($1 == "bg") { NL++; LKIND[NL] = "bg"; LFILE[NL] = $2 + 0 }
+    if ($1 == "bg") {
+        NL++; LKIND[NL] = "bg"; LFILE[NL] = $2 + 0
+        # optional 4th column: 0..1 mix for a background cross-fade.  No column
+        # means 1 -- a plain background, painted as it always was.
+        LBGA[NL] = ($4 == "") ? 1 : $4 + 0
+    }
     if ($1 == "sp") {
         NL++
         LKIND[NL] = "sp"
@@ -222,6 +227,20 @@ FILENAME == PLAN {
 FNR == 1 { FI++ }
 { parse($0, FI) }
 
+
+# ---- colour, for a background cross-fade -----------------------------------
+# Palette entries are ids, so mixing means looking both ids up in the palette and
+# packing the blend into the same table.  Only ever called while a background is
+# fading, so it costs nothing on the normal path.
+function mixid(a, b, t,   r, g, bl) {
+    if (!a) a = b
+    if (!b) b = a
+    r  = int(PR[a] + (PR[b] - PR[a]) * t + 0.5)
+    g  = int(PG[a] + (PG[b] - PG[a]) * t + 0.5)
+    bl = int(PB[a] + (PB[b] - PB[a]) * t + 0.5)
+    return colour(r, g, bl, "f")
+}
+
 END {
     RSCH = sprintf("%c", 30)
     for (L = 1; L <= NL; L++) {
@@ -230,6 +249,15 @@ END {
         h = H[f]; w = W[f]
 
         if (LKIND[L] == "bg" && !NOBG) {
+            # A cross-fade is done by moving each cell's *colour*, not by drawing
+            # a third image on top: the art is braille, so there is no alpha to
+            # interpolate.  Mixing the foreground and the background colour
+            # towards each other sends a cell to the middle of the palette
+            # first (darkening, as if the lights went out) and then forward into
+            # the new art's colours.  Cells that have faded most of the way are
+            # skipped, so the new background is painting itself in.
+            bg_a = (L in LBGA) ? LBGA[L] : 1
+            if (bg_a < 0.06) continue
             for (y = 1; y <= h; y++) {
                 if (TROWS > 0 && y > TROWS) break
                 out = at(y, 1)
@@ -245,6 +273,10 @@ END {
                     if (!((y, x, f) in GL)) { out = out " "; continue }
                     g = GL[y, x, f]
                     fq = GF[y, x, f]; bq = GB[y, x, f]
+                    if (bg_a < 0.999) {
+                        fq = mixid(fq, bq, bg_a)
+                        bq = fq
+                    }
                     if (fq != cf) {
                         out = out sagr("f", fq, 1); cf = fq
                     }
