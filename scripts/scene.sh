@@ -29,8 +29,15 @@ DDLC_ROOT=${DDLC_ROOT:-$(cd -- "$here/.." && pwd)}
 export DDLC_ROOT
 . "$here/lib/sprites.sh"
 . "$here/lib/stage.sh"
+# music's own complaint goes through the scene's warning queue: it is printed
+# while a frame is on screen, and a line of stderr at that moment lands in the
+# middle of the picture
+_scene_no_music() { if typeset -f warn >/dev/null; then warn "$1"; else printf 'music: %s\n' "$1" >&2; fi; }
 . "$here/lib/music.sh"
+if typeset -f _music_warn >/dev/null; then _music_warn() { _scene_no_music "$1"; }; fi
 . "$here/lib/filesystem.sh"
+. "$here/lib/saves.sh"
+. "$here/lib/prompt.sh"
 
 ESC=$'\e'
 die()  { printf 'scene.sh: %s\n' "$1" >&2; exit "${2:-1}"; }
@@ -54,6 +61,9 @@ BG_FADE_MS=700   # how long a background takes to cross-fade into the next one
 SCENE_FADE_MS=1000  # the black the stage goes through between scenes
 COLS=0
 ROWS=0
+SCENE_START=0   # skip everything before this line: how a load starts mid-scene
+FASTFORWARD=0   # set while a load replays the script with the screen held still
+SAVE_SLOT=""    # the slot this run was loaded from, so Save can default to it
 WAIT=1          # dialogue waits for space/enter; --no-wait plays it through
 STTY_SAVED=""   # the terminal's original mode, restored on the way out
 while (($#)); do
@@ -67,6 +77,8 @@ while (($#)); do
         --player) PLAYER_NAME=${2?}; shift 2 ;;
         --cols) COLS=${2?}; shift 2 ;;
         --rows) ROWS=${2?}; shift 2 ;;
+        --from-line) SCENE_START=${2?}; shift 2 ;;
+        --save-slot) SAVE_SLOT=${2?}; shift 2 ;;
         -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*) die "unknown option: $1" ;;
         *) SCENE=$1; shift ;;
@@ -303,6 +315,15 @@ _bg_render() {
 }
 
 draw() {
+    # Replaying a script to reach a saved line is not something the player
+    # should watch: every frame in the run-up is thrown away.
+    (( FASTFORWARD )) && return 0
+    # D_SHOWN is "is the box part of this frame", not "has a line ever been
+    # said".  It has to be decided per frame: a line with no speaker draws no
+    # box, and anything else that hangs off the box -- the button strip -- has
+    # to know that.  Leaving it set once a line had been spoken made the strip
+    # paint over full-screen art during the opening.
+    D_SHOWN=${D_SHOWN_NEXT:-0}
     local f plan=$_plan name x y w
     : > "$plan"
     files=()
@@ -387,6 +408,9 @@ draw() {
         frame+=$slines
     fi
     frame+=$(_dialogue_frame)   # the box lives over the scene, not in it
+    # The strip comes last: it sits on the box's own bottom text row, and the box
+    # repaints every row of itself, so anything drawn before it is wiped.
+    frame+=$(_buttons_frame)
     printf '%s' "$frame"
 }
 
@@ -395,6 +419,7 @@ draw() {
 # the new picture instead of one image being swapped for another.  Done in one
 # pass here rather than in draw(), because it is a transition, not a state.
 _bg_fade() {
+    (( FASTFORWARD )) && return 1
     local to=$1 plan=$_plan.fadeplan a layer t0 now half_ms
     [[ -n $BG && $to != "$BG" ]] || return 1
 
@@ -462,6 +487,7 @@ _bg_render_for() {
 # art yet.  Same mix as a cross-fade, run to zero: the picture darkens and is
 # gone, so a missing background reads as a fade rather than a hole.
 _bg_fade_out() {
+    (( FASTFORWARD )) && return 0
     local plan=${_plan}.fadeoutplan a layer t0 now left
     [[ -n $BG ]] || return 0
     t0=$(now_ms)
@@ -524,6 +550,20 @@ _sleep_until() {
 # place that knows about time, so every verb is a matter of setting targets.
 tween() {
     local dur=${1:-$MOVE_MS} n frames i t e name a p sc t0 step
+    if (( FASTFORWARD )); then
+        _tween_land
+        # and remember where everyone ended up, so the frame drawn on the
+        # loaded line does not depend on an animation having run
+        local rn
+        for rn in "${!A_VAR[@]}"; do
+            RS_ALPHA[$rn]=${T_ALPHA[$rn]:-0}
+            RS_POS[$rn]=${T_POS[$rn]:-0}
+            RS_SCALE[$rn]=${T_SCALE[$rn]:-1}
+            RS_VAR[$rn]=${A_VAR[$rn]}
+            [[ -n ${HIDDEN[$rn]:-} ]] && RS_HIDDEN[$rn]=1 || unset 'RS_HIDDEN[$rn]'
+        done
+        return 0
+    fi
     frames=$FRAMES
     ((frames > 0)) || frames=1
     t0=$(( dur / frames ))
@@ -544,7 +584,9 @@ tween() {
         draw
         (( i < frames )) && _sleep_until $((start + i * t0 * 1000 ))
     done
-    # land exactly on the targets, then forget anyone who has finished leaving
+    _tween_land
+    # Only forget someone who is not coming back.  A hidden character has
+    # art and a place; she is just not drawn.
     for name in "${!A_ALPHA[@]}"; do
         A_ALPHA[$name]=${T_ALPHA[$name]:-0}
         A_POS[$name]=${T_POS[$name]:-0}
@@ -565,6 +607,12 @@ tween() {
 # snapshot: everything starts where it is now
 snapshot() {
     local name
+    # In a replay the drawn state *is* the target: nothing animates, and every
+    # verb lands immediately (see tween).  Starting a movement from the drawn
+    # state would therefore mean starting it from the target, and a snapshot
+    # that reset the target to the drawn alpha would undo every fade that had
+    # already happened above the loaded line.
+    (( FASTFORWARD )) && return 0
     for name in "${!A_ALPHA[@]}"; do
         S_ALPHA[$name]=${A_ALPHA[$name]:-0}
         S_POS[$name]=${A_POS[$name]:-0}
@@ -572,6 +620,20 @@ snapshot() {
         T_ALPHA[$name]=${A_ALPHA[$name]:-0}
         T_POS[$name]=${A_POS[$name]:-0}
         T_SCALE[$name]=${A_SCALE[$name]:-1}
+    done
+}
+
+# Land every actor exactly on its target, with no frames in between.  This is
+# the animation's landing step, and during a replay it is the *whole*
+# animation: a character who is fading out is drawn at alpha 0 until the fade
+# runs, and a replay that skipped this would leave everyone who ever faded in
+# stuck at the alpha they were cast with.
+_tween_land() {
+    local name
+    for name in "${!A_ALPHA[@]}"; do
+        A_ALPHA[$name]=${T_ALPHA[$name]:-0}
+        A_POS[$name]=${T_POS[$name]:-0}
+        A_SCALE[$name]=${T_SCALE[$name]:-1}
     done
 }
 
@@ -920,6 +982,7 @@ v_exit() {
 # intrude: in, a beat, straight back out.  She appears at the nearest spot to
 # the request that her whole body fits in, and leaves the way she came.
 v_intrude() {
+    (( FASTFORWARD )) && return 0
     local name=${1:-} side=${2:-left}
     [[ -n $name ]] || die "intrude wants a character"
     local hint=${POS_HINT:-}
@@ -934,6 +997,7 @@ v_intrude() {
 # stopintrude: she is on screen from an earlier `enter` and now leaves.  Use
 # this instead of `intrude` when she has dialogue while she is there.
 v_stopintrude() {
+    (( FASTFORWARD )) && return 0
     local name=${1:-} side=${2:-}
     v_exit "$name" "$side"
 }
@@ -991,8 +1055,10 @@ _tty_restore() {
 # stray keystroke cannot skip a line; escape or q leaves the scene.
 _wait_key() {
     (( WAIT )) || return 0
+    # a replay is not a read-through: it does not wait for keys
+    (( FASTFORWARD )) && return 0
     _tty_raw || return 0
-    local k save=$STTY_SAVED
+    local k k2 k3 save=$STTY_SAVED
     # A key pressed to finish the typing is consumed there, not here: the reader
     # already saw it, so it must not also count as "advance".  q/escape is the
     # exception -- that still means leave.
@@ -1009,13 +1075,208 @@ _wait_key() {
         # newline is the terminator), so "" means "advance", not "quit".
         case $k in
             ''|' '|$'\n'|$'\r') break ;;
-            q|Q|$'\e') _tty_restore; exit 0 ;;
+            q|Q) _tty_restore; exit 0 ;;
+            s|S) _prompt_save ; continue ;;
+            l|L) _handle_load ; continue ;;
+            # The down arrow opens the button strip: it is the same "reach the
+            # controls below the text" move the slot picker uses between its
+            # field and its buttons.  This has to come BEFORE the escape case:
+            # an arrow key arrives as ESC [ B, so matching the bare ESC first
+            # meant the down arrow quit the game.
+            $'\e')
+                # an arrow is ESC [ A-D; anything else after a lone ESC is the
+                # player asking to leave, as it always was
+                if read -r -s -n1 -t 0.05 k2 < /dev/tty && [[ $k2 == '[' ]]; then
+                    if read -r -s -n1 -t 0.05 k3 < /dev/tty; then
+                        case $k3 in
+                            B) _button_menu ; _repaint_frame; continue ;;
+                            *) : ;;
+                        esac
+                    fi
+                fi
+                _tty_restore; exit 0 ;;
             *) : ;;   # anything else: keep waiting
         esac
     done
     STTY_SAVED=$save
     _tty_restore
     return 0          # must not leak a status: the caller runs under set -e
+}
+
+# ---- restoring the stage for a load ----------------------------------------
+# A load does not take the clock's word for anything: it reads what the stage
+# was and sets it.  Replaying the script to the saved line and trusting the
+# animations to land is fragile in a way that is invisible until it is wrong --
+# a fade whose frames were skipped, a pose applied to a character who was not
+# on screen yet -- so for a load the verbs build a *template* instead: where
+# each character stands, how big she is, whether she is drawn, what art she
+# has.  The frame that shows the loaded line is drawn from that.
+#
+# The replay still runs, because it is what computes each of those things, but
+# it is only allowed to fill the template in, not to animate.
+declare -A RS_ALPHA=() RS_POS=() RS_SCALE=() RS_VAR=() RS_HIDDEN=() POSE_TEMPLATE=()
+
+_rs_reset() {
+    RS_ALPHA=(); RS_POS=(); RS_SCALE=(); RS_VAR=(); RS_HIDDEN=(); POSE_TEMPLATE=()
+}
+
+# Paint the template onto the live stage and draw it.  Called once, on the line
+# that was loaded, just before it is shown.
+_rs_apply() {
+    local name
+    A_VAR=(); A_ALPHA=(); A_POS=(); A_SCALE=(); HIDDEN=()
+    S_ALPHA=(); S_POS=(); S_SCALE=(); T_ALPHA=(); T_POS=(); T_SCALE=()
+    for name in "${!RS_VAR[@]}"; do
+        A_VAR[$name]=${RS_VAR[$name]}
+        A_ALPHA[$name]=${RS_ALPHA[$name]:-0}
+        A_POS[$name]=${RS_POS[$name]:-0.5}
+        A_SCALE[$name]=${RS_SCALE[$name]:-1}
+        S_ALPHA[$name]=${A_ALPHA[$name]}
+        S_POS[$name]=${A_POS[$name]}
+        S_SCALE[$name]=${A_SCALE[$name]}
+        T_ALPHA[$name]=${A_ALPHA[$name]}
+        T_POS[$name]=${A_POS[$name]}
+        T_SCALE[$name]=${A_SCALE[$name]}
+        [[ -n ${RS_HIDDEN[$name]:-} ]] && HIDDEN[$name]=1
+    done
+    # the player's name is part of the state: `???` versus a real name is a
+    # decision the script made above the saved line
+    WHO_SPEAKS=""
+    draw
+}
+
+# ---- saving, and loading onto the line just read ----------------------------
+# The scene knows two things a save needs: which file it is running, and which
+# line of it it is on.  Both are kept current as the main loop goes; a save
+# taken while line N is on screen records N, and loading starts the file at N,
+# so the line comes back exactly as it was.
+#
+# A load is an exec, like `next`, because the state *is* the script: replaying
+# from the top with waits off rebuilds the stage in the order it was built the
+# first time, which is the only way to be sure it matches.  The replayed frames
+# are hidden: the screen goes black for the fast-forward and the saved frame is
+# drawn at the end of it.
+_save_here() {
+    local slot=$1
+    [[ -n $SCENE && -n ${ln:-} ]] || return 1
+    save_write "$slot" "$SCENE" "$ln" "$PLAYER_NAME" "${MUSIC_NOW:-}" || return 1
+    SAVE_SLOT=$slot
+    return 0
+}
+
+# Draw the frame again with nothing modal on top of it.
+_repaint_frame() {
+    printf '%s' "$(_prompt_erase)"
+    draw
+}
+
+# The prompt owns the keyboard while it is up.  These are the two things it can
+# do: save the current line to a slot, or leave this run and start another one
+# at a slot.
+_prompt_save() {
+    local slot freed
+    # a cancelled prompt still has to be wiped: the caller asked for the box, and
+    # "Cancel" means put the frame back, not leave the panel over the scene
+    pick_save_slot || { _repaint_frame; return 0; }
+    slot=$REPLY
+    if _save_here "$slot"; then
+        # say it happened, over the box, for a moment
+        printf '%s' "$(_prompt_erase)"
+        _notify "Saved to slot $slot"
+    fi
+    _repaint_frame
+    return 0
+}
+
+_handle_load() {
+    local slot scene line
+    pick_load_slot || { _repaint_frame; return 0; }
+    slot=$REPLY
+    scene=$(save_scene_path "$slot") || { _repaint_frame; return 0; }
+    line=$(save_field "$slot" line) || { _repaint_frame; return 0; }
+    [[ -r $scene ]] || { warn "save $slot points at a scene that is not here: $scene"; _repaint_frame; return 0; }
+    printf '%s' "$(_prompt_erase)"
+    draw
+    _scene_fade
+    cleanup
+    trap - EXIT
+    set -- --fps "$FPS" --frames "$FRAMES" --move-ms "$MOVE_MS" \
+           --appear-ms "$APPEAR_MS" --player "$PLAYER_NAME" \
+           --cols "$COLS" --rows "$ROWS" --from-line "$line" --save-slot "$slot"
+    (( WAIT )) || set -- "$@" --no-wait
+    exec bash "$here/scene.sh" "$@" "$scene"
+}
+
+# The button strip, driven by the keyboard.  Left and right walk the three
+# buttons, space or enter presses the one that is chosen, and up (or escape)
+# puts the focus back on the text.  It is a strip rather than a row of menu
+# entries because it belongs to the box: it hangs under the dialogue and goes
+# away with it.
+BUTTON_SEL=0        # 0 Save, 1 Load, 2 Settings
+_button_menu() {
+    local k k2 k3 out
+    _button_geom
+    (( BUTTON_ROW )) || return 0
+    local save=$STTY_SAVED
+    _tty_raw || return 0
+    while :; do
+        # redraw just the strip, with the chosen button picked out
+        _button_cols
+        out=$'\e'"[${BUTTON_ROW};${BOX_L}H"$'\e[0m'$BOX_BLACK$'\e[K'
+        local i label col
+        for i in 0 1 2; do
+            case $i in 0) label=Save; col=$C_SAVE ;; 1) label=Load; col=$C_LOAD ;; *) label=Settings; col=$C_SETTINGS ;; esac
+            if (( i == BUTTON_SEL )); then
+                out+=$'\e'"[${BUTTON_ROW};${col}H"$BOX_BLACK$BOX_WHITE"$label"
+            else
+                out+=$'\e'"[${BUTTON_ROW};${col}H"$BOX_BLACK$BOX_PINK"$label"
+            fi
+        done
+        printf '%s' "$out"
+        _prompt_key
+        case $REPLY in
+            escape|up) break ;;
+            # Same click as the title menu, on the same rule: the sound is for
+            # moving, so a press at either end of the strip is silent.
+            left)
+                if (( BUTTON_SEL > 0 )); then BUTTON_SEL=$(( BUTTON_SEL - 1 )); music_sfx select1; fi
+                ;;
+            right)
+                if (( BUTTON_SEL < 2 )); then BUTTON_SEL=$(( BUTTON_SEL + 1 )); music_sfx select1; fi
+                ;;
+            space|enter)
+                STTY_SAVED=$save
+                case $BUTTON_SEL in
+                    0) _prompt_save ;;
+                    1) _handle_load ;;
+                    2) _prompt_settings ;;
+                esac
+                STTY_SAVED=$save
+                _tty_raw || break
+                ;;
+            *) : ;;
+        esac
+    done
+    STTY_SAVED=$save
+    _tty_restore
+    return 0
+}
+
+# Settings is not written yet: say so in the box rather than doing nothing,
+# because a button that does nothing reads as a bug.
+_prompt_settings() {
+    printf '%s' "$(_prompt_erase)"
+    _notify "Settings: not built yet"
+    return 0
+}
+
+# One line of text where the box's next line would be.  Used for the little
+# confirmations ("Saved to slot 7") that should not need a dialog to dismiss.
+_notify() {
+    local msg=${1-} row=$(( BOX_T + 2 ))
+    printf '%s[%d;%dH%s%s%s%s' "$ESC" "$row" $(( BOX_L + 3 )) \
+        "$BOX_BLACK$BOX_WHITE" "$msg" "$ESC[0m" "$(_blank 1)"
+    sleep 1.2
 }
 
 # _real_name NAME -> what to print in the name plate.  "mc"/"me"/"player" is the
@@ -1087,7 +1348,11 @@ v_hide() {
         S_ALPHA[$who]=0
         HIDDEN[$who]=1
         [[ ${WHO_SPEAKS:-} == "$who" ]] && WHO_SPEAKS=""
+        # the template is what a load restores, and "hidden" is part of it
+        RS_ALPHA[$who]=0
+        [[ -n ${A_VAR[$who]:-} ]] && RS_HIDDEN[$who]=1
     done
+    (( FASTFORWARD )) && return 0
     draw
 }
 
@@ -1105,6 +1370,17 @@ v_unhide() {
         who=${who,,}
         [[ -n ${A_VAR[$who]:-} ]] || continue
         unset 'HIDDEN[$who]'
+        if (( FASTFORWARD )); then
+            # She is being drawn again: full alpha, and not hidden any more.
+            # The target has to move too -- the tween below lands her and then
+            # records where she landed, so a target still at 0 would write the
+            # hidden alpha straight back into the template.
+            T_ALPHA[$who]=1
+            T_SCALE[$who]=${T_SCALE[$who]:-$SPEAK_IDLE}
+            RS_ALPHA[$who]=1
+            unset 'RS_HIDDEN[$who]'
+            continue
+        fi
         T_ALPHA[$who]=1
         T_SCALE[$who]=${T_SCALE[$who]:-$SPEAK_IDLE}
     done
@@ -1178,6 +1454,8 @@ _speaking_pose() {
     ddlc_resolve_sprite "$want" || return 1
     [[ $REPLY == "${A_VAR[$who]}" ]] && return 1
     A_VAR[$who]=$REPLY
+    # a replay needs the template kept in step, the same way v_pose does
+    (( FASTFORWARD )) && RS_VAR[$who]=$REPLY
     return 0
 }
 
@@ -1186,6 +1464,9 @@ show_line() {
     if quoted=$(_quote_speech "$1" "$2"); then
         set -- "$1" "$quoted"
     fi
+    # every line of dialogue puts the box up, and it stays up until something
+    # draws a frame without one
+    D_SHOWN_NEXT=1
     local posed=0
     _speaking_pose "$1" && posed=1        # record the art before anything paints
     SPOKE_DREW=0
@@ -1266,6 +1547,7 @@ _typewriter() {
     local who=${1-} text=${2-}
     (( TYPE_MS > 0 )) || return 0
     (( WAIT )) || return 0                  # piped output is never animated
+    (( FASTFORWARD )) && return 0           # nor is a replay
     [[ -t 1 ]] || return 0
 
     # Lay the speech out once, at the final width.  _box_geom needs to know if
@@ -1322,6 +1604,7 @@ _typewriter() {
 # three frames of vertical travel, and any more than that is a float, not a hop.
 v_jump() {
     local name=${1:-} ms=${2:-220}
+    (( FASTFORWARD )) && return 0
     name=$(ddlc_character_of "$name" 2>/dev/null || printf '%s' "$name")
     [[ -n ${A_VAR[$name]:-} ]] || return 0
     # Two rows: one is not a hop, it is a shiver.  The first and last frames are
@@ -1434,6 +1717,13 @@ v_stopmusic() {
 v_pose() {
     local name=${1:-} variant=${2:-}
     [[ -n $name && -n $variant ]] || die "pose wants CHAR POSE, like: pose natsuki HandsOnWaist2"
+    # In an explicit template the pose is applied when she is drawn; putting it
+    # through tween/snapshot here would overwrite a target state being built up
+    # for a character who is not on screen yet.
+    if [[ -n ${POSE_TEMPLATE[$name]:-} ]]; then
+        PENDING_POSE[$name]=${variant}
+        return 0
+    fi
     # A hidden character is still on stage -- she has art, a place and a size,
     # she is just not drawn.  `hide`, `pose`, `unhide` is a sequence a scene
     # writes on purpose (change the art while she is off screen), so a pose set
@@ -1450,6 +1740,14 @@ v_pose() {
             return 0
         fi
         A_VAR[$who]=$REPLY
+        # A change of art does not move her, so the animation has nothing to
+        # tween -- but a target state that has not landed yet is still the
+        # target state.  snapshot() would reset it to whatever is on screen and
+        # throw the rest of a `cast`, `place`, `pose` sequence away.
+        if (( FASTFORWARD )); then
+            RS_VAR[$who]=$REPLY
+            return 0
+        fi
         # nothing to repaint while she is hidden; unhide will draw the new art
         [[ -z ${HIDDEN[$who]:-} ]] && draw
         return 0
@@ -1483,6 +1781,7 @@ v_pose() {
 
 v_pause() {
     local ms=${1:-400}
+    (( FASTFORWARD )) && return 0
     sleep "$(awk -v m="$ms" 'BEGIN{printf "%.3f", m / 1000}')"
 }
 
@@ -1500,7 +1799,7 @@ v_scale() {
     BASE_SCALE[$REPLY]=$sc
 }
 
-v_clear() { clear_cast; BG=""; D_WHO=""; D_TEXT=""; D_SHOWN=0; printf '%s[H%s[2J' "$ESC" "$ESC"; }
+v_clear() { clear_cast; BG=""; D_WHO=""; D_TEXT=""; D_SHOWN=0; D_SHOWN_NEXT=0; printf '%s[H%s[2J' "$ESC" "$ESC"; }
 v_allhide() { clear_cast; }
 
 # ---- dialogue box ----------------------------------------------------------
@@ -1605,11 +1904,50 @@ _box_geom() {
     (( PLATE_W > BODY_W - 2 )) && PLATE_W=$(( BODY_W - 2 ))
 }
 
+# The little strip of buttons in the box: Save, Load, Settings.  They live on
+# the last text row inside the frame, right-aligned and small, because the box
+# already reaches the bottom of the screen -- there is no row under it to put
+# them on, and they are furniture *of the dialogue*, not of the room.
+BUTTON_ROW=0
+BOX_T=0 BOX_B=0 BOX_L=1 BOX_R=2 BOX_W=2 BODY_W=0
+_button_geom() {
+    # the last text row: the frame's bottom rule is BOX_B, so this is one above
+    BUTTON_ROW=$(( BOX_B - 1 ))
+    (( BUTTON_ROW > BOX_T + 1 )) || BUTTON_ROW=0
+}
+_buttons() { printf 'Save  Load  Settings'; }
+# _button_cols -> C_SAVE C_LOAD C_SETTINGS (the first column of each label)
+_button_cols() {
+    local w=20
+    C_SAVE=$(( BOX_R - w ))
+    C_LOAD=$(( C_SAVE + 6 ))
+    C_SETTINGS=$(( C_LOAD + 6 ))
+    (( C_SAVE < BOX_L + 1 )) && { C_SAVE=$(( BOX_L + 1 )); C_LOAD=$(( C_SAVE + 6 )); C_SETTINGS=$(( C_LOAD + 6 )); }
+}
+
+# paint the strip.  Printed to stdout by the caller's frame, like the box.
+_buttons_frame() {
+    (( D_SHOWN )) || return 0
+    _button_geom
+    (( BUTTON_ROW )) || return 0
+    _button_cols
+    local out=""
+    # The label strip is cleared to the box's own black first: it sits on a text
+    # row, and a line of dialogue showing through the middle of "Settings"
+    # reads as corruption rather than as a toolbar.
+    local clear_col=$(( C_SAVE - 1 ))
+    out+=$'\e'"[${BUTTON_ROW};${clear_col}H"$BOX_BLACK$(_blank 22)
+    out+=$'\e'"[${BUTTON_ROW};${C_SAVE}H"$BOX_PINK"Save"
+    out+=$'\e'"[${BUTTON_ROW};${C_LOAD}H"$BOX_PINK"Load"
+    out+=$'\e'"[${BUTTON_ROW};${C_SETTINGS}H"$BOX_PINK"Settings"
+    printf '%s' "$out"
+}
+
 # draw_dialogue [NAME] [TEXT] -- paint the box over the scene.  With no
 # arguments it re-paints the line already up, so a redraw during an animation
 # does not wipe the dialogue.
 draw_dialogue() {
-    if (( $# > 0 )); then D_WHO=${1-}; D_TEXT=${2-}; D_SHOWN=1; fi
+    if (( $# > 0 )); then D_WHO=${1-}; D_TEXT=${2-}; D_SHOWN=1; D_SHOWN_NEXT=1; fi
     _dialogue_frame
 }
 
@@ -1777,6 +2115,11 @@ _dialogue_frame() {
             fi
         fi
     done
+    # The strip of buttons hangs off the bottom text row of the box, and is
+    # emitted here so that every paint of the box carries it -- a frame, the end
+    # of a typewriter line, a repaint after a dialog closes.  Painting it
+    # separately means the next box paint wipes it.
+    out+=$(_buttons_frame)
     printf '%s' "$out"
 }
 
@@ -1899,8 +2242,27 @@ _run_line() {
 }
 
 ln=0
+_rs_reset
 while IFS= read -r line || [[ -n $line ]]; do
     ln=$((ln + 1))
+    # A load starts the file at a line: everything above it is still *run*, with
+    # waits off and the screen held still, because the state at the saved line
+    # is the accumulation of every directive before it.  Skipping them would
+    # mean unserialising the stage, and an unserialiser that drifts out of step
+    # with the renderer is a class of bug that never fully goes away.
+    if (( SCENE_START && ln < SCENE_START )); then
+        FASTFORWARD=1
+    elif (( SCENE_START )); then
+        # The line we were loaded onto: stop replaying, wipe the frames the
+        # replay would have drawn, and put the restored stage up.  Everything
+        # above this line has been folded into the template; this is it becoming
+        # the screen.
+        FASTFORWARD=0
+        SCENE_START=0
+        if [[ -t 1 ]]; then printf '%s[H%s[2J' "$ESC" "$ESC"; fi
+        _rs_apply
+        _repaint_frame
+    fi
     _run_line "$line"
 done < "$SCENE"
 
@@ -1918,6 +2280,9 @@ if [[ -n $SCENE_NEXT ]]; then
            --appear-ms "$APPEAR_MS" --player "$PLAYER_NAME" \
            --cols "$COLS" --rows "$ROWS"
     (( WAIT )) || set -- "$@" --no-wait
+    # the run continues in the next file, and so does the slot it was loaded
+    # from: Save after a scene change must still offer the same default
+    [[ -n $SAVE_SLOT ]] && set -- "$@" --save-slot "$SAVE_SLOT"
     exec bash "$here/scene.sh" "$@" "$SCENE_NEXT"
 fi
 

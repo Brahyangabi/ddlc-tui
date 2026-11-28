@@ -22,6 +22,9 @@ DDLC_ROOT=$(cd -- "$here/.." && pwd)
 export DDLC_ROOT
 . "$here/lib/sprites.sh"
 . "$here/lib/music.sh"
+. "$here/lib/filesystem.sh"
+. "$here/lib/saves.sh"
+. "$here/lib/prompt.sh"
 
 ESC=$'\e'
 COLS=0
@@ -304,6 +307,21 @@ open_help() {
 }
 
 # the name prompt is modal: it owns the keyboard until it closes
+# Start the game at a scene, from a line.  One place, so New Game and Load Game
+# cannot drift apart in what they hand the runner.
+_start_game() {   # _start_game SCENE [FROM_LINE] [SAVE_SLOT]
+    local scene=$1 from=${2:-0} slot=${3:-}
+    music_fade "$MUSIC_FADE"
+    _music_send '{"command":["stop"]}'
+    MUSIC_NOW=""
+    cleanup
+    trap - EXIT
+    set -- --player "$PLAYER" --cols "$COLS" --rows "$ROWS"
+    (( from > 0 )) && set -- "$@" --from-line "$from"
+    [[ -n $slot ]] && set -- "$@" --save-slot "$slot"
+    exec "$here/scene.sh" "$@" "$scene"
+}
+
 run_name_prompt() {
     NAME_VALUE=${PLAYER:-}
     NAME_FOCUS=1
@@ -429,23 +447,54 @@ while :; do
             if (( SEL < 0 )); then continue; fi
             case ${MENU[SEL]} in
                 new)
-                    if ! run_name_prompt; then
-                        SEL=-1; _paint_all; DRAWN_SEL=$SEL; continue
+                    # DDLC writes a firstrun marker once a run has started, and
+                    # its presence is what makes the next New Game skip the name
+                    # prompt: the name is already known.  Deleting it is how a
+                    # player starts over properly, and that also puts back any
+                    # .chr file the story deleted.
+                    if firstrun_exists; then
+                        PLAYER=$(firstrun_name)
+                        [[ -n $PLAYER ]] || PLAYER=${PLAYER_DEFAULT:-Moru}
+                    else
+                        # No firstrun marker: this is a fresh start, which is
+                        # exactly what deleting the marker means.  A fresh start
+                        # gets everyone back -- the .chr files the story deleted
+                        # are restored from the master copy before anything
+                        # reads them.
+                        filesystem_restore >/dev/null 2>&1 || true
+                        if ! run_name_prompt; then
+                            SEL=-1; _paint_all; DRAWN_SEL=$SEL; continue
+                        fi
+                        firstrun_write
+                        firstrun_set_name "$PLAYER"
                     fi
-                    # the theme lingers under the scene opening, then goes
-                    music_fade "$MUSIC_FADE"
-                    _music_send '{"command":["stop"]}'
-                    MUSIC_NOW=""
-                    cleanup
-                    trap - EXIT
-                    # hand the name over without needing a global
-                    exec "$here/scene.sh" --player "$PLAYER" "$SCENE_AFTER"
-                    exit 0
+                    _start_game "$SCENE_AFTER"
+                    ;;
+                load)
+                    _tty_raw || continue
+                    if pick_load_slot; then
+                        LOAD_SLOT=$REPLY
+                        LOAD_SCENE=$(save_scene_path "$LOAD_SLOT")
+                        LOAD_LINE=$(save_field "$LOAD_SLOT" line)
+                        LOAD_NAME=$(save_field "$LOAD_SLOT" name)
+                        LOAD_MUSIC=$(save_field "$LOAD_SLOT" music)
+                        _tty_restore
+                        if [[ -n $LOAD_SCENE && -r $LOAD_SCENE && $LOAD_LINE =~ ^[0-9]+$ ]]; then
+                            # the save knows who the player is; the scene must be
+                            # handed the same name or the dialogue will not match
+                            [[ -n $LOAD_NAME ]] && PLAYER=$LOAD_NAME
+                            [[ -n $LOAD_MUSIC ]] && music_play "$LOAD_MUSIC" >/dev/null 2>&1
+                            _start_game "$LOAD_SCENE" "$LOAD_LINE" "$LOAD_SLOT"
+                        fi
+                    else
+                        _tty_restore
+                    fi
+                    SEL=-1; _paint_all; DRAWN_SEL=$SEL
                     ;;
                 help)
                     open_help || HELP_FAILED=1
                     ;;
-                load|settings)
+                settings)
                     :   # not built yet
                     ;;
                 close)
