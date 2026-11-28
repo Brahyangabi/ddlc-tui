@@ -60,7 +60,7 @@ text All words escape me in this situation.
 
 text This club...
 
-slanted text ...is full of incredibly cute girls!!
+slanted ...is full of incredibly cute girls!!
 
 natsuki pose sy2
 
@@ -72,10 +72,52 @@ Girl 2: If you want to say something, say it.
 
 mc: S-Sorry...
 
-yuri pose yuriexhalehands
+yuri pose yuriexhalehand
 
 cast natsuki yuri
 
 Girl 1: Natsuki...
 
-Girl 2 pose hmph: Hmph.
+natsuki pose hmph: Hmph.
+
+text The girl with the sour attitude, whose name is apparently Natsuki, is the one I don't recognize.
+
+text Her small figure makes me think she's probably a first-year.
+
+text She is also the one who made the cupcakes, according to Sayori.
+
+sayori pose sayy28
+
+cast sayori natsuki yuri
+
+sayori: You can just ignore her when she gets moody~
+
+text Sayori says that quietly into my ear, then turns back toward the other girls.
+
+sayori pose say24: Anyway! This is Natsuki, always full of energy.
+
+sayori: And this is Yuri, the smartest in the club!
+
+yuri pose yslookaway: D-Don't say things like that...
+
+text Yuri, who appears comparably more mature and timid, seems to have a hard time keeping up with people like Sayori and Natsuki.
+
+mc: Ah... Well, it's nice to meet both of you.
+
+hide yuri
+
+hide natsuki
+
+sayori: And it sounds like you already know Monika, is that right?
+
+monika pose nikaa15
+
+cast sayori monika yuri
+
+monika: That's right.
+
+monika: It's great to see you again, <mc>.
+
+monika pose 3aa jumps
+
+text Monika smiles sweetly.
