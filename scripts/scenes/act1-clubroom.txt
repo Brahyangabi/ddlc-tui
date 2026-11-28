@@ -1,8 +1,11 @@
 bg clubroom
-scale sayori/3a 60%
-cast natsuki sayori/3a
+
+# the two we have art for, side by side.  No coordinates: `cast` is a
+# declarative list of who is on screen, and two of them share the width.
+cast natsuki sayori
 natsuki: What's your problem?!
-cast sayori/3a natsuki
 sayori: Nothing~ I just find it interesting.
-intrude sayori/3a left
+
+# reordering the cast table slides them past each other
+cast sayori natsuki
 sayori: Ehehe~ you two are hopeless.

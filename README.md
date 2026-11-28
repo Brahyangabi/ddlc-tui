@@ -10,13 +10,12 @@ Concept stage. Two sprites and one background so far:
 | | |
 |---|---|
 | `sprites/natsuki/Turnedaway3.ans` | Natsuki, turned away (75x38) |
-| `sprites/sayori/3a.ans` | Sayori (125x63) |
+| `sprites/sayori/3a.ans` | Sayori (75x38), same canvas as Natsuki |
 | `bgs/clubroom.ans` | the clubroom (197x55) |
 
 ```sh
 ./scripts/appear.sh --list              # what sprites there are
 ./scripts/appear.sh sayori              # pick her by name
-./scripts/appear.sh sayori --scale 60%  # ...at natsuki's size
 ./scripts/appear.sh natsuki --bg bgs/clubroom.ans   # in the clubroom
 ./scripts/appear.sh --static > shot.ans # just the settled frame, for piping
 ./scripts/appear.sh --help              # every knob
@@ -26,11 +25,14 @@ Concept stage. Two sprites and one background so far:
 stem (`3a`) or both (`sayori/3a`). A stem that names sprites in more than one
 character is refused with the candidates rather than picking one.
 
-**Sizes.** Art is drawn at whatever scale it was exported at, and the two
-sprites are not the same: Sayori is 125 cells wide against Natsuki's 75, so she
-towers over her in the same scene. `--scale` fixes that without re-exporting --
-`--scale 0.6` or `--scale 60%` puts Sayori at Natsuki's size. It multiplies the
-sprite's footprint, and the little pop-in zoom (`-s`/`-e`) rides on top of it.
+**Sizes.** The `.ans` files are exported on the same 75x38 canvas, but each one
+is mostly transparent padding around the drawing. Layout works from the *ink* --
+the box the character actually occupies -- not the file, so the canvas size never
+decides how big she looks. A 34-cell-wide Sayori and a 41-cell-wide Natsuki sit
+side by side at their true proportions, and two of them fit across an 80-column
+terminal. `--scale` (and `scale CHAR N` in a scene) still exists if art is
+exported at the wrong size; it multiplies the footprint, and the little pop-in
+zoom (`-s`/`-e`) rides on top of it.
 
 Requirements: a truecolor (24-bit) terminal, `bash` 4+, `awk`, `tput`.
 No Python, no dependencies to install.

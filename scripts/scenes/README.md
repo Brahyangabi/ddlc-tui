@@ -22,6 +22,7 @@ it: one is centred, two are left and right, three fill left/centre/right, four
 spread across.  Adding or removing one re-places everyone else, and the ones
 that move slide rather than jump.
 
-`--scale` in the argument list and `scale CHAR N` in a scene both exist for art
-that was drawn at the wrong size: `scale sayori 60%` if her art is exported
-larger than the others.
+You should not need `scale` at all: layout measures the *ink* in each `.ans`
+(padding excluded), so every sprite appears at its real size next to the others.
+`--scale` in the argument list and `scale CHAR N` in a scene remain for art that
+is exported at the wrong size.

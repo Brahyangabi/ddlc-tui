@@ -3,7 +3,6 @@
 # unchanged -- the cast lines name characters, not files.)
 
 bg clubroom
-scale sayori 60%
 
 cast natsuki sayori
 natsuki: What's your problem?!

@@ -120,15 +120,24 @@ SEAT=0            # bumped on every cast, so drawing order is stable
 # ---- utf-8: a sprite's width in cells -------------------------------------
 # bash counts bytes; the renderer needs cells.  Glyphs in these .ans files are
 # 3-byte braille, so cells = bytes/3, computed once per variant.
-declare -A WIDTH=() HEIGHT=()
+declare -A WIDTH=() HEIGHT=() FILE_H=() INK_L=() INK_R=() INK_T=() INK_B=() FILE_W=()
 # measure once per (file, scale) and remember it
 # widths and heights are at scale 1; these apply the character's base scale
+# the ink width of a sprite at its base scale -- this is what the layout packs,
+# because it is what the viewer sees
 sprite_width() {   # sprite_width VARIANT [CHAR]
     local v=$1 c=${2:-}
     [[ -n ${WIDTH[$v]:-} ]] || _measure "$v"
     local sc=1
     [[ -n $c && -n ${BASE_SCALE[$c]:-} ]] && sc=${BASE_SCALE[$c]}
     awk -v w="${WIDTH[$v]}" -v s="$sc" 'BEGIN{printf "%d\n", w * s + 0.5}'
+}
+# the file's height at that scale, for standing her on the floor
+sprite_file_height() {
+    local v=$1 c=${2:-} sc=1
+    [[ -n ${FILE_H[$v]:-} ]] || _measure "$v"
+    [[ -n $c && -n ${BASE_SCALE[$c]:-} ]] && sc=${BASE_SCALE[$c]}
+    awk -v h="${FILE_H[$v]}" -v s="$sc" 'BEGIN{printf "%d\n", h * s + 0.5}'
 }
 sprite_height() {
     local v=$1 c=${2:-}
@@ -137,11 +146,19 @@ sprite_height() {
     [[ -n $c && -n ${BASE_SCALE[$c]:-} ]] && sc=${BASE_SCALE[$c]}
     awk -v h="${HEIGHT[$v]}" -v s="$sc" 'BEGIN{printf "%d\n", h * s + 0.5}'
 }
+# The numbers that matter are the sprite's *ink*, not its file: these files are
+# mostly black padding (natsuki's art is 41 cells wide inside a 75-cell file),
+# and a layout that uses the file width thinks every sprite is nearly twice the
+# size it looks.  So measure the ink box and remember where it sits inside the
+# file, which is what lets a placement line up with the character instead of
+# with her padding.
 _measure() {
-    local wh
-    wh=$(LC_ALL=C awk -f "$here/lib/measure.awk" "$1")
-    WIDTH[$1]=${wh%% *}
-    HEIGHT[$1]=${wh##* }
+    local a b c d w h
+    read -r a b c d w h <<< "$(LC_ALL=C awk -f "$here/lib/measure.awk" "$1")"
+    INK_L[$1]=$a; INK_R[$1]=$b; INK_T[$1]=$c; INK_B[$1]=$d
+    WIDTH[$1]=$w; HEIGHT[$1]=$h; FILE_H[$1]=$(awk 'END{print NR+0}' "$1")
+    # the file's own size, needed to keep the mapping honest when scaling
+    FILE_W[$1]=$(awk 'BEGIN{m=0} {n=split($0,seg,sprintf("%c",27)); for(k=2;k<=n;k++){s=seg[k];h=index(s,"m"); if(h==0)continue; g=substr(s,h+1); m+=length(g)/3}} END{print m/NR+0.5}' "$1")
 }
 
 # ---- drawing ---------------------------------------------------------------
@@ -164,18 +181,28 @@ draw() {
                 printf '%s %s\n' "${A_POS[$name]}" "$name"
             done | sort -n | awk '{print $2}')
     for name in $order; do
-        local key=${A_VAR[$name]}
+        local key=${A_VAR[$name]} sc w ink_l ink_b x y
+        [[ -n ${INK_L[$key]:-} ]] || _measure "$key"
+        sc=$(awk -v s="${A_SCALE[$name]}" -v b="${BASE_SCALE[$name]:-1}" \
+             'BEGIN{ printf "%.6f", s * b }')
         w=$(sprite_width "$key" "$key")
-        # A_POS is the fraction of the screen the sprite's LEFT edge sits at
-        x=$(awk -v p="${A_POS[$name]}" -v c="$COLS" 'BEGIN{ printf "%d", p * c + 1 }')
-        # and `place` with a negative or >1 value parks her off screen
 
-        y=$((ROWS - $(sprite_height "$key" "$key")))
-        files+=("${A_VAR[$name]}")
-        # the pop-in animation scales on top of the character's base scale
+        # A_POS is the fraction of the screen the character's leftmost *ink*
+        # column sits at.  The file carries padding to the left of that, which
+        # has to be subtracted -- and the padding scales with the art.
+        ink_l=$(awk -v l="${INK_L[$key]}" -v s="$sc" 'BEGIN{ printf "%d", (l - 1) * s + 0.5 }')
+        x=$(awk -v p="${A_POS[$name]}" -v c="$COLS" -v pad="$ink_l" \
+            'BEGIN{ printf "%d", p * c - pad }')
+
+        # ...and she stands on the floor by the bottom of her ink, not the
+        # bottom of the file
+        ink_b=$(awk -v b="${INK_B[$key]}" -v s="$sc" -v fh="${FILE_H[$key]}" \
+                'BEGIN{ printf "%d", (fh - b) * s + 0.5 }')
+        y=$(( ROWS - $(sprite_file_height "$key" "$key") + ink_b ))
+
+        files+=("$key")
         printf 'sp %d %s %s %s %s %s\n' "${#files[@]}" "$name" "$x" "$y" \
-            "$(awk -v s="${A_SCALE[$name]}" -v b="${BASE_SCALE[$name]:-1}" \
-                  'BEGIN{printf "%.4f", s * b}')" "${A_ALPHA[$name]}" >> "$plan"
+            "$sc" "${A_ALPHA[$name]}" >> "$plan"
     done
     (( ${#files[@]} )) || return 0
     LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
@@ -412,7 +439,7 @@ _edge_pos() {   # _edge_pos SIDE CHAR -> fraction that puts her fully off screen
 # ---- collision --------------------------------------------------------------
 # Two characters overlap when their drawn columns do.  These are the cells the
 # renderer will actually paint, so "fits" means "does not overlap anyone else".
-_sprite_cells() {   # _sprite_cells CHAR -> "first last" columns
+_sprite_cells() {   # _sprite_cells CHAR -> "first last" columns of her ink
     local name=$1 key w x
     key=${A_VAR[$name]}
     w=$(sprite_width "$key" "$key")
@@ -506,254 +533,6 @@ _settle_pos() {   # _settle_pos CHAR POS FROM_SIDE WIDTH -> fraction
     printf '%s\n' "$best"
 }
 
-# ---- added / removed choreography -----------------------------------------
-# Positions for a cast come from the count, which is what DDLC does: a lone
-# character stands centre, a pair stands left and right, three fill L/C/R.
-layout_for() {   # layout_for N i -> position of the i-th of N
-    local n=$1 i=$2
-    case $n in
-        1) printf '0.50\n' ;;
-        2) if ((i == 0)); then printf '0.25\n'; else printf '0.75\n'; fi ;;
-        3) case $i in 0) printf '0.18\n' ;; 1) printf '0.50\n' ;; *) printf '0.82\n' ;; esac ;;
-        4) case $i in 0) printf '0.10\n' ;; 1) printf '0.37\n' ;; 2) printf '0.63\n' ;; *) printf '0.90\n' ;; esac ;;
-        *) awk -v i="$i" -v n="$n" 'BEGIN{printf "%.4f\n", 0.06 + 0.88 * i / (n - 1)}' ;;
-    esac
-}
-
-# ---- verbs -----------------------------------------------------------------
-v_bg() {
-    if [[ ${1:-} == none ]]; then BG=""; return 0; fi
-    [[ -n ${1:-} ]] || die "bg wants a name"
-    if ! ddlc_resolve_bg "$1"; then
-        die "no such background: $1 (have: $(ddlc_backgrounds | tr '\n' ' ')bgs/  or none)"
-    fi
-    BG=$REPLY
-    draw
-}
-
-v_cast() {
-    local name i=0 n=${#@} pos
-    (( n )) || { clear_cast; return 0; }
-    snapshot
-    # resolve every name first, so a typo does not half-change the scene
-    local -A var=()
-    for name in "$@"; do
-        ddlc_resolve_sprite "$name" || {
-            (( $? == 2 )) && die "'$name' is ambiguous: $(printf '%s ' $REPLY)"
-            die "no such sprite: $name"
-        }
-        var[$name]=$REPLY
-    done
-    # how wide is everybody?  the layout needs the real widths, because these
-    # sprites are large enough that "four even slots" often does not fit
-    local -a widths=()
-    for name in "$@"; do widths+=("$(sprite_width "${var[$name]}" "${var[$name]}")"); done
-    local -a xs
-    read -ra xs <<< "$(ddlc_pack "${widths[@]}")"
-
-    i=0
-    for name in "$@"; do
-        pos=${xs[i]}
-        T_POS[$name]=$pos
-        T_ALPHA[$name]=1
-        T_SCALE[$name]=1
-        if ! on_screen "$name"; then
-            S_ALPHA[$name]=0
-            S_POS[$name]=$pos
-            S_SCALE[$name]=0.94
-            A_ALPHA[$name]=0
-            A_POS[$name]=$pos
-            A_SCALE[$name]=0.94
-        fi
-        A_VAR[$name]=${var[$name]}
-        i=$((i + 1))
-    done
-    # anyone not in the new cast leaves
-    for name in "${!A_VAR[@]}"; do
-        if ! [[ " $* " == *" $name "* ]]; then
-            T_ALPHA[$name]=0
-            T_POS[$name]=${A_POS[$name]}
-            T_SCALE[$name]=${A_SCALE[$name]}
-        fi
-    done
-    tween "$APPEAR_MS"
-}
-
-clear_cast() {
-    local name
-    snapshot
-    for name in "${!A_VAR[@]}"; do
-        T_ALPHA[$name]=0
-        T_POS[$name]=${A_POS[$name]}
-        T_SCALE[$name]=${A_SCALE[$name]}
-    done
-    tween "$APPEAR_MS"
-}
-
-v_place() {
-    local name=${1:-} pos=${2:-}
-    [[ -n $name ]] || die "place wants a character"
-    on_screen "$name" || die "place: '$name' is not on screen (use cast first)"
-    [[ -n $pos ]] || die "place wants a position"
-    local w
-    w=$(sprite_width "${A_VAR[$name]}" "${A_VAR[$name]}")
-    if [[ $pos =~ ^[1-4]$ ]]; then
-        pos=${_DDLC_SLOT[$((pos - 1))]}
-    elif [[ $pos =~ ^-?[0-9.]+$ ]]; then
-        :   # a raw fraction: taken literally
-    else
-        ddlc_named_position "$pos" "$w" "$COLS" || die "place: unknown position '$pos'"
-        pos=$REPLY
-    fi
-    snapshot
-    T_POS[$name]=$pos
-    T_ALPHA[$name]=1
-    tween "$MOVE_MS"
-}
-
-v_move() { v_place "$@"; }
-
-v_appear() {
-    local name=${1:-} pos=${2:-}
-    [[ -n $name ]] || die "appear wants a character"
-    ddlc_resolve_sprite "$name" || die "no such sprite: $name"
-    snapshot
-    [[ -n $pos ]] && { T_POS[$name]=$(ddlc_named_position "$pos" 2>/dev/null || printf '%s\n' "$pos"); }
-    T_ALPHA[$name]=1
-    T_SCALE[$name]=1
-    S_ALPHA[$name]=0; S_SCALE[$name]=0.94
-    if [[ -z ${A_POS[$name]:-} ]]; then
-        A_POS[$name]=${T_POS[$name]:-0.5}
-        S_POS[$name]=${A_POS[$name]}
-        T_POS[$name]=${A_POS[$name]}
-    fi
-    A_VAR[$name]=$REPLY
-    A_ALPHA[$name]=0
-    A_SCALE[$name]=0.94
-    tween "$APPEAR_MS"
-}
-
-v_leave() {
-    local name=${1:-}
-    [[ -n $name ]] || die "leave wants a character"
-    on_screen "$name" || return 0
-    snapshot
-    T_ALPHA[$name]=0
-    T_POS[$name]=${A_POS[$name]}
-    T_SCALE[$name]=${A_SCALE[$name]}
-    tween "$APPEAR_MS"
-}
-
-# enter/exit/intrude: park off the edge, then slide in.  The offscreen position
-# is one sprite width past the edge, so she is fully out of frame.
-# Where to park a character so she is completely off screen.  The renderer
-# places her by her left cell, and a position is the fraction of the screen her
-# *centre* sits at, so "just off the left edge" is
-#     centre = -(w/2 + 1) / COLS
-# measured in cells against the sprite's real (scaled) width.  Anything further
-# out only makes the slide longer.
-_edge_pos() {   # _edge_pos SIDE CHAR -> fraction that puts her fully off screen
-    local side=$1 name=$2 w
-    w=$(sprite_width "${A_VAR[$name]}" "${A_VAR[$name]}")
-    awk -v s="$side" -v w="$w" -v c="$COLS" 'BEGIN{
-        c = (c > 0) ? c : 80
-        if (s == "left") printf "%.6f\n", -(w + 2) / c
-        else             printf "%.6f\n", 1 + 2 / c
-    }'
-}
-
-# ---- collision --------------------------------------------------------------
-# Two characters overlap when their drawn columns do.  These are the cells the
-# renderer will actually paint, so "fits" means "does not overlap anyone else".
-_sprite_cells() {   # _sprite_cells CHAR -> "first last" columns
-    local name=$1 key w x
-    key=${A_VAR[$name]}
-    w=$(sprite_width "$key" "$key")
-    x=$(awk -v p="${A_POS[$name]}" -v c="$COLS" 'BEGIN{ printf "%d", p * c + 1 }')
-    printf '%s %s\n' "$x" $((x + w - 1))
-}
-
-_cols_of() {   # _cols_of POS WIDTH -> "first last"
-    awk -v p="$1" -v w="$2" -v c="$COLS" 'BEGIN{
-        x0 = int(p * c + 1); printf "%d %d\n", x0, x0 + w - 1 }'
-}
-
-_rects_overlap() {   # _rects_overlap a0 a1 b0 b1
-    local a0=$1 a1=$2 b0=$3 b1=$4
-    (( a0 <= b1 && b0 <= a1 ))
-}
-
-# Does a character of width WIDTH_at POS fit without touching anyone else and
-# without running off the screen?
-_fits_at() {   # _fits_at SKIP_NAME POS WIDTH
-    local skip=$1 pos=$2 w=$3 name x0 x1 o0 o1
-    read -r x0 x1 <<< "$(_cols_of "$pos" "$w")"
-    (( x0 >= 1 && x1 <= COLS - 1 )) || return 1
-    for name in "${!A_VAR[@]}"; do
-        [[ $name == "$skip" ]] && continue
-        [[ ${A_ALPHA[$name]:-0} == 0 ]] && continue
-        read -r o0 o1 <<< "$(_sprite_cells "$name")"
-        _rects_overlap "$x0" "$x1" "$o0" "$o1" && return 1
-    done
-    return 0
-}
-
-# ---- packing ---------------------------------------------------------------
-# Positions are literal, so laying characters out means solving "where do these
-# W1..Wn widths go" -- with art this wide the slots do not always fit.  Pack
-# left to right and report where each one ends up; when they cannot all fit,
-# they will overlap, and that is the scene's problem rather than something to
-# silently paper over.
-ddlc_pack() {   # ddlc_pack W1 W2 ... -> "x1 x2 ..." (fractions, left edges)
-    local -a want=("$@") pos=() c=$COLS gap=2 total=0 i n=${#want[@]}
-    for i in "${want[@]}"; do total=$((total + i)); done
-    total=$((total + gap * (n - 1)))
-    local spare=$(( (c - 1) - total ))
-    (( spare < 0 )) && spare=0
-    local cur=$(( spare / 2 ))
-    for ((i = 0; i < n; i++)); do
-        pos+=("$(awk -v x="$cur" -v c="$c" 'BEGIN{ printf "%.6f", x / c }')")
-        cur=$(( cur + want[i] + gap ))
-    done
-    printf '%s\n' "${pos[*]}"
-}
-
-# ---- where does a character stop when she slides in? ------------------------
-# Nearest spot to POS (packed against the side she came from) that shows her
-# whole body and overlaps nobody.  Steps in single cells so a tight screen
-# still finds the tightest gap that works.
-_settle_pos() {   # _settle_pos CHAR POS FROM_SIDE WIDTH -> fraction
-    local skip=$1 pos=$2 side=$3 w=$4 c=$COLS
-    local dir=-1 guard=0 x p
-    # scan outward from POS, starting towards the side she came from, so she
-    # stops as close to that edge as she can rather than drifting to the middle
-    local start_off=0 max=$c
-    if [[ $side == left ]]; then dir=-1; else dir=1; fi
-    for (( i = 0; i <= max; i++ )); do
-        for d in "$dir" "$(( -dir ))"; do
-            p=$(awk -v p="$pos" -v i="$i" -v d="$d" -v c="$c" 'BEGIN{ printf "%.6f", p + d * i / c }')
-            if _fits_at "$skip" "$p" "$w"; then printf '%s\n' "$p"; return 0; fi
-        done
-    done
-    # Nothing fits -- the screen is genuinely too full for her.  Overlapping a
-    # little beats overlapping a lot, so take the spot that covers the least of
-    # whoever is already there, packed against the edge she came from.
-    local best=$pos bestcost=999999 cost
-    for (( i = 0; i <= max; i++ )); do
-        p=$(awk -v p="$pos" -v i="$i" -v d="$dir" -v c="$c" 'BEGIN{ printf "%.6f", p + d * i / c }')
-        read -r x0 x1 <<< "$(_cols_of "$p" "$w")"
-        cost=0
-        for name in "${!A_VAR[@]}"; do
-            [[ $name == "$skip" ]] && continue
-            [[ ${A_ALPHA[$name]:-0} == 0 ]] && continue
-            read -r o0 o1 <<< "$_sprite_cells_cached"
-        done
-        cost=$(awk -v p="$p" -v w="$w" -v c="$c" 'BEGIN{ printf "%d", (p < 0.001 || p + w / c > 1) ? 1 : 0 }')
-        (( cost < bestcost )) && { bestcost=$cost; best=$p; }
-    done
-    printf '%s\n' "$best"
-}
-
 # enter: slide in from an edge to a spot that fits, remembering where she
 # stopped.  `intrude` is enter-then-exit, and `stopintrude` is the exit half on
 # its own, which is what a scene needs when the character stays for dialogue.
@@ -805,9 +584,9 @@ v_intrude() {
     if [[ -z $hint ]]; then
         if [[ $side == left ]]; then hint=0.0; else hint=1.0; fi
     fi
+    # land her at the border and leave her there: `stopintrude` is what sends
+    # her back out, so she stays put until the script says otherwise
     POS_HINT=$hint v_enter "$name" "$side"
-    sleep "${INTRUDE_HOLD:-0.45}"
-    v_exit "$name" "$side"
 }
 
 # stopintrude: she is on screen from an earlier `enter` and now leaves.  Use
