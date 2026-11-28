@@ -48,6 +48,7 @@ while (($#)); do
         --move-ms) MOVE_MS=${2?}; shift 2 ;;
         --appear-ms) APPEAR_MS=${2?}; shift 2 ;;
         --no-wait) WAIT=0; shift ;;
+        --player) PLAYER_NAME=${2?}; shift 2 ;;
         --cols) COLS=${2?}; shift 2 ;;
         --rows) ROWS=${2?}; shift 2 ;;
         -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -86,6 +87,7 @@ scene.sh vocabulary -- a scene file is one directive per line
                           settles to idle; waits for space/enter
   text TEXT               narration -- also waits
   pause MS                wait
+  (the player is `mc: ...`; scene.sh --player NAME sets what the box shows)
   clear                   empty the screen (characters leave)
   allhide                 clear characters but keep the background
   scale CHAR N            draw CHAR at N times her art size (or N%).
@@ -129,6 +131,10 @@ WHO_SPEAKS=""     # the character holding the floor, or "" for narration
 # the dialogue currently showing.  Kept as state, not just printed once, because
 # every animation redraws the scene and must paint the box back over the top.
 D_WHO="" D_TEXT="" D_SHOWN=0
+# what the player is called.  A scene says `mc: ...` and the box shows whatever
+# was typed on the title screen; without a title screen it stays "MC".
+# (set by --player during option parsing, so the default here must not clobber it)
+PLAYER_NAME=${PLAYER_NAME:-${DDLC_PLAYER_NAME:-MC}}
 
 # ---- utf-8: a sprite's width in cells -------------------------------------
 # bash counts bytes; the renderer needs cells.  Glyphs in these .ans files are
@@ -652,9 +658,11 @@ _wait_key() {
     local k save=$STTY_SAVED
     while :; do
         if ! IFS= read -r -s -n1 k < /dev/tty; then break; fi
+        # `read -n1` hands back an EMPTY string when the key is Enter (the
+        # newline is the terminator), so "" means "advance", not "quit".
         case $k in
-            ' '|$'\n'|$'\r') break ;;
-            ''|q|Q|$'\e') _tty_restore; exit 0 ;;
+            ''|' '|$'\n'|$'\r') break ;;
+            q|Q|$'\e') _tty_restore; exit 0 ;;
             *) : ;;   # anything else: keep waiting
         esac
     done
@@ -663,11 +671,23 @@ _wait_key() {
     return 0          # must not leak a status: the caller runs under set -e
 }
 
+# _real_name NAME -> what to print in the name plate.  "mc"/"me"/"player" is the
+# player, who has no sprite and no fixed name.
+_real_name() {
+    local who=${1-}
+    case ${who,,} in
+        mc|me|player|"${PLAYER_NAME,,}") printf '%s' "$PLAYER_NAME" ;;
+        *) printf '%s' "$who" ;;
+    esac
+}
+
 # _speaker NAME -- resize the cast for who is talking: she steps up to full size,
 # everyone else settles back to idle.  Same animation machinery as everything
 # else, so the change is a short slide, not a jump.
 _speaker() {
     local who=${1-} name changed=0
+    # the player is never on screen, so `mc:` just means "nobody has the floor"
+    case ${who,,} in mc|me|player) who="" ;; esac
     # "sayori/3a" and "sayori" are the same character
     [[ -n $who ]] && who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
     [[ -n $who ]] && ! on_screen "$who" && who=""
@@ -820,8 +840,9 @@ draw_dialogue() {
     (( D_SHOWN )) || return 0
     (( ROWS >= 10 && COLS >= 24 )) || return 0
 
-    local plate=0
-    (( ${#D_WHO} > 0 )) && plate=$(( $(_cells "$D_WHO") + 2 ))
+    local plate=0 shown_name
+    shown_name=$(_real_name "$D_WHO")
+    (( ${#shown_name} > 0 )) && plate=$(( $(_cells "$shown_name") + 2 ))
     _box_geom "$plate"
     # no room for a plate above the frame (a very short terminal): drop it
     # rather than push the name into the box or off the screen
@@ -872,11 +893,10 @@ draw_dialogue() {
         out+=$'\e'"[${PLATE_T};${BOX_L}H"$BOX_BLACK
         out+=$BOX_WHITE"+"$(_dash "$PLATE_W")"+"
         out+=$BOX_BLACK$(_blank $(( BOX_W - PLATE_W - 2 )))
-        # the name, centred in the plate with one cell of padding either side
-        seg=$(_cells "$D_WHO")
+        # the name, with one cell of padding either side
         out+=$'\e'"[${NAME_T};${BOX_L}H"
-        out+=$BOX_BLACK$BOX_WHITE"| "$D_WHO
-        out+=$(_blank $(( PLATE_W - seg - 1 )))
+        out+=$BOX_BLACK$BOX_WHITE"| "$shown_name
+        out+=$(_blank $(( PLATE_W - $(_cells "$shown_name") - 1 )))
         out+=" |"
         out+=$BOX_BLACK$(_blank $(( BOX_W - PLATE_W - 2 )))
     fi

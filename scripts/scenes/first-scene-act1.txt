@@ -1,0 +1,19 @@
+# Act 1, first scene.  Placeholder until the real one is written -- it exists so
+# the title screen's New Game has somewhere to go, and it is already wired to the
+# player's name: anything said as `mc:` shows whatever was typed at the title
+# screen.  Delete the body and write the real scene here; nothing else changes.
+
+bg clubroom
+cast sayori
+sayori: Ehehe~ you actually came!
+sayori: I was starting to think you'd sleep through the whole first day.
+mc: Sorry, I overslept.
+sayori: You're lucky I waited for you, you know that?
+sayori: Come on, everyone's already in the clubroom.
+
+text (sayori leads the way... though you could have sworn she was walking in a circle)
+
+cast sayori natsuki
+natsuki: Finally! You two are late.
+sayori: We're not late, we're fashionably on time.
+mc: Nice to meet you both.

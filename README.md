@@ -37,6 +37,36 @@ zoom (`-s`/`-e`) rides on top of it.
 Requirements: a truecolor (24-bit) terminal, `bash` 4+, `awk`, `tput`.
 No Python, no dependencies to install.
 
+## Title screen
+
+```sh
+./scripts/title.sh
+```
+
+The DDLC title art fades in, then the menu sits down the left side: **New Game**,
+**Load Game**, **Settings**, **Help**, **Close**.  Arrow keys move, space or
+enter chooses.  Nothing is selected at first -- down lands on New Game, up lands
+on Close -- and the list does not wrap.  Only the selected entry is drawn bright
+and bold.
+
+The art is 197x55 cells and is drawn at its own size, so `title.sh` asks for a
+window at least that big and says so plainly if it does not have one.  Shrinking
+it would ruin it and cropping it would cut a doki in half.
+
+**New Game** opens a name prompt: up to 15 characters, letters and digits and
+basic punctuation, no spaces.  Space or enter confirms; down moves to the OK row
+and up comes back to typing.  The name goes to `scene.sh --player NAME`, and any
+line written as `mc: ...` in a scene shows it in the name plate:
+`PLAYER_NAME` reaches the dialogue box and nothing else.  New Game then runs
+`scripts/scenes/first-scene-act1.txt`, which is a placeholder for now.
+
+**Help** opens `https://doki-doki-literature.club/README.html` with whichever
+browser launcher exists (`xdg-open`, `open`, `sensible-browser`, `x-www-browser`).
+If none of them work, Help turns red instead of failing silently.
+
+**Load Game**, **Settings** and **Close** do what they say for now: nothing, and
+leave the game.
+
 ## Scenes
 
 `scripts/scene.sh` runs a scene file: dialogue plus staging, no coordinates and

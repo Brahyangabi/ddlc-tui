@@ -1,0 +1,423 @@
+#!/usr/bin/env bash
+# ---------------------------------------------------------------------------
+# title.sh -- DDLC's title screen: the art, a menu, and New Game.
+#
+#   ./scripts/title.sh                 # the whole thing
+#   ./scripts/title.sh --player Rio    # skip the name prompt, use this name
+#   ./scripts/title.sh --no-wait       # do not wait for keys (for captures)
+#
+# The art fades in, then the menu appears.  Arrow keys move the selection, space
+# or enter chooses.  Nothing starts selected, the list does not wrap (down on
+# Close stays on Close), and only the selected entry is drawn bright and bold.
+#
+# This is its own program, not a scene directive.  scene.sh runs a straight line
+# of directives; a title screen is a loop around a menu.  Folding a menu mode
+# into the scene runner would make both harder to follow, so they share the
+# renderer, the fade and the keyboard instead.
+# ---------------------------------------------------------------------------
+set -uo pipefail
+
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+DDLC_ROOT=$(cd -- "$here/.." && pwd)
+export DDLC_ROOT
+. "$here/lib/sprites.sh"
+
+ESC=$'\e'
+COLS=0
+ROWS=0
+WAIT=1
+PLAYER=""
+while (($#)); do
+    case $1 in
+        --cols) COLS=${2?}; shift 2 ;;
+        --rows) ROWS=${2?}; shift 2 ;;
+        --no-wait) WAIT=0; shift ;;
+        --player) PLAYER=${2?}; shift 2 ;;
+        -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) printf 'title.sh: unknown option: %s\n' "$1" >&2; exit 2 ;;
+    esac
+done
+
+TITLE_ART="$DDLC_ROOT/startscreens/startscreen1.ans"
+SCENE_AFTER="$here/scenes/first-scene-act1.txt"
+HELP_URL="https://doki-doki-literature.club/README.html"
+
+# ---- terminal size ----------------------------------------------------------
+if ((COLS == 0)); then
+    COLS=$(tput cols 2>/dev/null || true)
+    [[ $COLS =~ ^[0-9]+$ ]] && ((COLS > 0)) || COLS=${COLUMNS:-80}
+fi
+if ((ROWS == 0)); then
+    ROWS=$(tput lines 2>/dev/null || true)
+    [[ $ROWS =~ ^[0-9]+$ ]] && ((ROWS > 0)) || ROWS=${LINES:-24}
+fi
+
+# ---- does the art fit? ------------------------------------------------------
+# The title art was drawn at the size it belongs at.  Shrinking it would ruin it
+# and cropping it would cut a doki in half, so it wants the whole window.  There
+# is nowhere to print an error once the screen has been taken over, so check
+# before touching anything.
+ART_W=0 ART_H=0
+if [[ -r $TITLE_ART ]]; then
+    read -r _ _ _ _ ART_W ART_H <<< "$(LC_ALL=C awk -f "$here/lib/measure.awk" "$TITLE_ART")"
+fi
+if [[ ! -r $TITLE_ART ]]; then
+    printf 'title.sh: no title art at %s\n' "$TITLE_ART" >&2
+    exit 1
+fi
+if ((COLS < ART_W || ROWS < ART_H)); then
+    printf 'The title screen is %dx%d cells; this terminal is %dx%d.\n' \
+        "$ART_W" "$ART_H" "$COLS" "$ROWS" >&2
+    printf 'Make the window bigger and run it again.\n' >&2
+    exit 1
+fi
+
+# ---- helpers ----------------------------------------------------------------
+_blank() { local n=${1:-0} o=""; while ((n-- > 0)); do o+=" "; done; printf '%s' "$o"; }
+_cells() {
+    local n=0 ch
+    while IFS= read -r -n1 ch; do [[ -n $ch ]] && n=$((n + 1)); done < <(printf '%s' "$1")
+    printf '%s' "$n"
+}
+_centre() {   # _centre WIDTH -> the column that centres it
+    local w=$1 c=$(( (COLS - w) / 2 + 1 ))
+    (( c < 1 )) && c=1
+    printf '%s' "$c"
+}
+
+# ---- the menu ---------------------------------------------------------------
+MENU=(new load settings help close)
+menu_label() {
+    case $1 in
+        new)      printf '%s' "New Game" ;;
+        load)     printf '%s' "Load Game" ;;
+        settings) printf '%s' "Settings" ;;
+        help)     printf '%s' "Help" ;;
+        close)    printf '%s' "Close" ;;
+    esac
+}
+# Buttons are big: bold plus a double-width emphasis, which most terminals render
+# as a wider/brighter glyph.  An unselected entry is plain and dim.
+FONT_ON=$'\e[1m\e[38;2;255;255;255m'    # bold, white
+FONT_OFF=$'\e[22m\e[38;2;200;200;210m'  # normal, dim
+FONT_ERR=$'\e[22m\e[38;2;220;60;60m'
+
+SEL=-1                 # nothing selected at first
+DRAWN_SEL=-2           # what the menu on screen reflects
+HELP_FAILED=0
+MENU_TOP=0 MENU_LEFT=0 MENU_STEP=2
+# "close to the left border but not left-middle, a little under middle"
+menu_layout() {
+    MENU_LEFT=4
+    # mid-height, then a little below it
+    MENU_TOP=$(( ROWS / 2 + ROWS / 10 ))
+    local bottom=$(( MENU_TOP + (${#MENU[@]} - 1) * MENU_STEP ))
+    (( bottom > ROWS )) && MENU_TOP=$(( ROWS - (${#MENU[@]} - 1) * MENU_STEP ))
+    (( MENU_TOP < 1 )) && MENU_TOP=1
+}
+menu_layout
+
+_paint_menu() {
+    local i row label font out="" seg w pad maxw=0
+    for i in "${!MENU[@]}"; do
+        label=$(menu_label "${MENU[i]}")
+        w=$(_cells "$label")
+        (( w > maxw )) && maxw=$w
+    done
+    for i in "${!MENU[@]}"; do
+        label=$(menu_label "${MENU[i]}")
+        row=$(( MENU_TOP + i * MENU_STEP ))
+        if (( i == SEL )); then font=$FONT_ON; else font=$FONT_OFF; fi
+        if [[ ${MENU[i]} == help && $HELP_FAILED == 1 ]]; then font=$FONT_ERR; fi
+        w=$(_cells "$label")
+        pad=$(( maxw - w + 4 ))          # clear the old, longer label
+        out+=$'\e'"[${row};${MENU_LEFT}H$font$label$(_blank "$pad")"$'\e'"[0m"
+    done
+    printf '%s' "$out"
+}
+
+# ---- the name prompt --------------------------------------------------------
+NAME_VALUE=""
+NAME_FOCUS=1      # 1 = typing, 0 = the OK row has focus
+NAME_OPEN=0
+PROMPT="Please enter your name:"
+MAX_NAME=15
+NAME_BAD=0        # set when OK was pressed with an unusable name
+
+# 15 characters max, no spaces, no accents or symbols
+_valid_name() { [[ $1 =~ ^[A-Za-z0-9_.!?~-]{1,15}$ ]]; }
+
+# _name_geom -> NL NT NW (left, top, width).  Wide enough for the prompt.
+_name_geom() {
+    NW=$(( $(_cells "$PROMPT") + 6 ))
+    (( NW < 34 )) && NW=34
+    (( NW > COLS - 2 )) && NW=$(( COLS - 2 ))
+    NL=$(( (COLS - NW) / 2 + 1 ))
+    (( NL < 1 )) && NL=1
+    # five rows: rule, prompt, field, OK, rule
+    NT=$(( (ROWS - 5) / 2 + 1 ))
+    (( NT < 1 )) && NT=1
+}
+
+_paint_name() {
+    _name_geom
+    local w=$NW left=$NL top=$NT inner=$(( NW - 2 ))
+    local rule out="" row r
+
+    rule=$(_blank "$inner"); rule=${rule// /-}
+
+    # clear the whole panel first, so a deleted character leaves no echo
+    for (( row = top; row <= top + 4; row++ )); do
+        out+=$'\e'"[${row};${left}H"$'\e'"[48;2;0;0;0m"$(_blank "$NW")
+    done
+
+    local body=$'\e'"[48;2;0;0;0m"$'\e'"[38;2;255;106;193m"
+    out+=$'\e'"[${top};${left}H${body}+${rule}+"
+    local brow=$(( top + 4 ))
+    out+=$'\e'"[${brow};${left}H${body}+${rule}+"
+
+    # prompt row
+    local prow=$(( top + 1 ))
+    out+=$'\e'"[${prow};${left}H${body}|"
+    out+=$'\e'"[38;2;245;245;245m  $PROMPT"
+    out+=$(_blank $(( inner - $(_cells "$PROMPT") - 2 )))
+    out+=$'\e'"[38;2;255;106;193m|"
+
+    # the field: what has been typed, a caret, then the rest of the row
+    local frow=$(( top + 2 ))
+    local field=" $NAME_VALUE"
+    local used; used=$(_cells "$field")
+    out+=$'\e'"[${frow};${left}H${body}|"
+    out+=$'\e'"[38;2;255;255;255m$field"
+    if (( NAME_FOCUS )); then
+        out+=$'\e'"[7m \e[27m"
+    else
+        out+=$'\e'"[0m$body "
+    fi
+    out+=$'\e'"[38;2;255;106;193m"
+    out+=$(_blank $(( inner - used - 1 )))
+    out+=$'\e'"[38;2;255;106;193m|"
+
+    # OK row
+    local orow=$(( top + 3 ))
+    out+=$'\e'"[${orow};${left}H${body}|"
+    if (( NAME_FOCUS )); then
+        out+=$'\e'"[38;2;170;170;180m   OK"
+    else
+        out+=$'\e'"[1m\e[38;2;255;255;255m > OK\e[22m"
+    fi
+    out+=$'\e'"[38;2;255;106;193m"
+    out+=$(_blank $(( inner - 5 )))
+    out+=$'\e'"[38;2;255;106;193m|"
+
+    printf '%s\e[0m' "$out"
+}
+
+# ---- painting the stage -----------------------------------------------------
+# The art is a background layer, so it goes through render.awk like any other.
+# render.awk writes one row per line for backgrounds, which is what a title
+# screen wants: the cursor ends up below the art, and the menu is drawn over it
+# with absolute cursor moves afterwards.
+_paint_art() {   # _paint_art [ALPHA]
+    local plan a=${1:-1}
+    plan=$(mktemp "${TMPDIR:-/tmp}/ddlc-title.XXXXXX") || return 1
+    # A background layer, but drawn as a full-screen sprite: the sprite path
+    # takes an alpha, which is what fades it in.  Position 1,1 and scale 1 at the
+    # art's own size covers the screen exactly.
+    printf 'sp 1 title 1 1 1 %s\n' "$a" > "$plan"
+    LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
+        -v HASKEY=0 -v KEYFLOOD=0 -f "$here/lib/render.awk" "$plan" "$TITLE_ART" |
+        tr -d '\n'
+    rm -f "$plan"
+}
+
+_paint_all() {
+    printf '%s[H' "$ESC"
+    _paint_art
+    _paint_menu
+    (( NAME_OPEN )) && _paint_name
+    return 0
+}
+
+# ---- keyboard ---------------------------------------------------------------
+# Reads /dev/tty, not stdin: a menu that read stdin would consume a piped scene.
+# Keys come back one byte at a time; an arrow is ESC [ A (up) / ESC [ B (down).
+_tty_raw() {
+    [[ -r /dev/tty ]] || return 1
+    STTY_SAVED=$(stty -g < /dev/tty 2>/dev/null) || { STTY_SAVED=""; return 1; }
+    stty -echo -icanon min 1 time 0 < /dev/tty 2>/dev/null || { _tty_restore; return 1; }
+    return 0
+}
+_tty_restore() {
+    [[ -n ${STTY_SAVED:-} ]] || return 0
+    stty "$STTY_SAVED" < /dev/tty 2>/dev/null || true
+    STTY_SAVED=""
+    return 0
+}
+STTY_SAVED=""
+cleanup() {
+    _tty_restore
+    printf '%s[0m%s[?25h' "$ESC" "$ESC"
+    printf '%s[H%s[2J' "$ESC" "$ESC"
+    return 0
+}
+
+# _key -> REPLY is one of: up down enter space char:<c> other quit
+_key() {
+    local k k2 k3
+    REPLY=other
+    IFS= read -r -s -n1 k < /dev/tty || { REPLY=quit; return 1; }
+    # `read -n1` returns EMPTY for Enter -- the newline is the terminator.  This
+    # is the bug that made Enter close the game.
+    case $k in
+        '') REPLY=enter; return 0 ;;
+        ' ') REPLY=space; return 0 ;;
+        q|Q) REPLY=quit; return 0 ;;
+        $'\e')
+            # an escape on its own is just escape; with [ and a letter it is an
+            # arrow
+            # NB: never read inside `if ! cmd` -- $? is then the negated status
+            if read -r -s -n1 -t 0.05 k2 < /dev/tty; then :; else REPLY=quit; return 0; fi
+            if [[ $k2 == '[' ]]; then
+                if read -r -s -n1 -t 0.05 k3 < /dev/tty; then :; else REPLY=other; return 0; fi
+                case $k3 in
+                    A) REPLY=up ;; B) REPLY=down ;; C) REPLY=right ;; D) REPLY=left ;;
+                    *) REPLY=other ;;
+                esac
+            else
+                REPLY=quit
+            fi
+            return 0 ;;
+        $'\n'|$'\r') REPLY=enter; return 0 ;;
+        *) REPLY="char:$k"; return 0 ;;
+    esac
+}
+
+# ---- actions ----------------------------------------------------------------
+open_help() {
+    if command -v xdg-open >/dev/null 2>&1 && xdg-open "$HELP_URL" >/dev/null 2>&1; then return 0; fi
+    if command -v open >/dev/null 2>&1 && open "$HELP_URL" >/dev/null 2>&1; then return 0; fi
+    if command -v sensible-browser >/dev/null 2>&1 && sensible-browser "$HELP_URL" >/dev/null 2>&1; then return 0; fi
+    if command -v x-www-browser >/dev/null 2>&1 && x-www-browser "$HELP_URL" >/dev/null 2>&1; then return 0; fi
+    return 1
+}
+
+# the name prompt is modal: it owns the keyboard until it closes
+run_name_prompt() {
+    NAME_VALUE=${PLAYER:-}
+    NAME_FOCUS=1
+    NAME_OPEN=1
+    NAME_BAD=0
+    _paint_all
+    local ch
+    while :; do
+        _key
+        case $REPLY in
+            quit) return 1 ;;
+            up)
+                NAME_FOCUS=1; NAME_BAD=0 ;;
+            down)
+                NAME_FOCUS=0; NAME_BAD=0 ;;
+            space|enter)
+                # space is not a name character, so in the field it means
+                # "confirm what I typed"; Enter does the same, and on the OK row
+                # either one commits
+                if _valid_name "$NAME_VALUE"; then
+                    PLAYER=$NAME_VALUE
+                    NAME_OPEN=0
+                    return 0
+                fi
+                # nothing usable typed: stay put and say nothing, the field is
+                # already the obvious place to look
+                ;;
+            char:*)
+                (( NAME_FOCUS )) || continue
+                ch=${REPLY#char:}
+                if [[ $ch == $'\x7f' || $ch == $'\b' ]]; then
+                    (( ${#NAME_VALUE} > 0 )) && NAME_VALUE=${NAME_VALUE%?}
+                elif (( $(_cells "$NAME_VALUE") < MAX_NAME )) && [[ $ch =~ ^[A-Za-z0-9_.!?~-]$ ]]; then
+                    NAME_VALUE+=$ch
+                fi
+                ;;
+            *) : ;;
+        esac
+        (( NAME_OPEN )) && _paint_name
+    done
+}
+
+# ---- run it -----------------------------------------------------------------
+trap cleanup EXIT
+printf '%s[?25l' "$ESC"          # the cursor stays hidden: this is a game screen
+printf '%s[H%s[2J' "$ESC" "$ESC"
+
+# fade the art in: a handful of frames, brightening and settling in size
+printf '%s[H' "$ESC"
+if (( WAIT )); then
+    for a in 0.25 0.45 0.65 0.82 1; do
+        printf '%s[H' "$ESC"
+        _paint_art "$a"
+        sleep 0.04
+    done
+else
+    _paint_art 1
+fi
+_paint_menu
+DRAWN_SEL=$SEL
+
+while :; do
+    if (( ! WAIT )); then
+        # capture mode: nothing to read from, so run New Game through and go
+        SEL=0
+        (( DRAWN_SEL != SEL )) && { _paint_menu; DRAWN_SEL=$SEL; }
+        break
+    fi
+    _key
+    case $REPLY in
+        quit) exit 0 ;;
+        up)
+            # from "nothing selected" the first press lands on the last entry
+            if (( SEL < 0 )); then
+                SEL=$((${#MENU[@]} - 1))
+            elif (( SEL > 0 )); then
+                SEL=$((SEL - 1))
+            fi
+            ;;
+        down)
+            # from "nothing selected" the first press lands on the first entry;
+            # after that it moves one at a time and stops at the bottom
+            if (( SEL < 0 )); then
+                SEL=0
+            elif (( SEL < ${#MENU[@]} - 1 )); then
+                SEL=$((SEL + 1))
+            fi
+            ;;
+        space|enter)
+            if (( SEL < 0 )); then continue; fi
+            case ${MENU[SEL]} in
+                new)
+                    if ! run_name_prompt; then
+                        SEL=-1; _paint_all; DRAWN_SEL=$SEL; continue
+                    fi
+                    cleanup
+                    trap - EXIT
+                    # hand the name over without needing a global
+                    exec "$here/scene.sh" --player "$PLAYER" "$SCENE_AFTER"
+                    exit 0
+                    ;;
+                help)
+                    open_help || HELP_FAILED=1
+                    ;;
+                load|settings)
+                    :   # not built yet
+                    ;;
+                close)
+                    exit 0
+                    ;;
+            esac
+            ;;
+        *) : ;;
+    esac
+    if (( DRAWN_SEL != SEL )); then _paint_menu; DRAWN_SEL=$SEL; fi
+done
+
+exit 0

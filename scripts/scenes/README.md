@@ -35,3 +35,12 @@ keys do nothing, so a stray press cannot skip a line; `q` or escape leaves.
 
 Pass `--no-wait` to play the whole scene through without stopping, which is what
 you want when capturing frames.
+
+## The title screen
+
+`scripts/title.sh` is a program, not a scene: it draws the title art, runs the
+menu, asks for the player's name and then starts `first-scene-act1.txt` with
+`--player NAME`.  `first-scene-act1.txt` is a placeholder -- replace its body and
+the title screen needs no changes.
+
+Any `mc: ...` line shows the player's name in the name plate.
