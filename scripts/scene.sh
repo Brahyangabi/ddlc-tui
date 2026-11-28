@@ -410,7 +410,6 @@ v_cast() {
     (( n )) || { clear_cast; return 0; }
     # `cast none` reads naturally in a script; it means the stage empties
     if (( n == 1 )) && [[ ${1,,} == none ]]; then clear_cast; return 0; fi
-    snapshot
     # Resolve every name first, so a typo does not half-change the scene.  A
     # character with no art yet is skipped with a warning rather than killing
     # the run -- scenes get written before the art is drawn.
@@ -435,7 +434,9 @@ v_cast() {
     local -a xs
     read -ra xs <<< "$(ddlc_pack "${widths[@]}")"
 
+    snapshot
     i=0
+    local pending=0
     for name in "$@"; do
         pos=${xs[i]}
         T_POS[$name]=$pos
@@ -454,7 +455,14 @@ v_cast() {
         # a pose set while she was off stage wins over the default
         [[ -n ${PENDING_POSE[$name]:-} ]] && A_VAR[$name]=${PENDING_POSE[$name]}
         unset 'PENDING_POSE[$name]'
-        unset 'HIDDEN[$name]'
+        # A hidden character is laid out but stays invisible: `hide` is how a
+        # scene says "she is here but not on screen", and a later `cast` must
+        # not undo it.  `unhide` is the way back.
+        if [[ -n ${HIDDEN[$name]:-} ]]; then
+            T_ALPHA[$name]=0; A_ALPHA[$name]=0; S_ALPHA[$name]=0
+        else
+            unset 'HIDDEN[$name]'
+        fi
         i=$((i + 1))
     done
     # anyone not in the new cast leaves
@@ -467,6 +475,7 @@ v_cast() {
     done
     tween "$APPEAR_MS"
 }
+
 
 clear_cast() {
     local name
@@ -841,11 +850,14 @@ v_unveil() {
 # because someone out of sight is not something to animate.
 v_hide() {
     local who
+    local drew=0
     for who in "$@"; do
         [[ -n $who ]] || continue
         who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
+        [[ -n ${A_VAR[$who]:-} ]] && drew=1
         A_ALPHA[$who]=0
         T_ALPHA[$who]=0
+        S_ALPHA[$who]=0
         HIDDEN[$who]=1
         [[ ${WHO_SPEAKS:-} == "$who" ]] && WHO_SPEAKS=""
     done
@@ -881,7 +893,12 @@ _speaker() {
     # "sayori/3a" and "sayori" are the same character
     who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
     ! on_screen "$who" && return 0
-    [[ $who == "$WHO_SPEAKS" ]] && return 0
+    # She keeps the floor across an mc line.  Do not return early on "same
+    # speaker" alone: if she spoke, the player spoke, and now she speaks again,
+    # WHO_SPEAKS is still her while every scale has already settled -- so the
+    # early return would leave her at the size the mc line gave her for the
+    # rest of the scene.  Compare the actual sizes instead.
+    [[ $who == "$WHO_SPEAKS" && ${A_SCALE[$who]:-1} == 1 ]] && return 0
     WHO_SPEAKS=$who
     snapshot
     for name in "${!A_VAR[@]}"; do
@@ -966,6 +983,15 @@ TYPE_MS=${DDLC_TYPE_MS:-12}      # per character; 0 turns the animation off
 # types.  Row BOX_T+1 is the air row; text starts on BOX_T+2.
 _dlg_text_rows() {
     local row i line seg out="" n=${#DLG_OVERRIDE[@]}
+    # The plate belongs to this line, so it has to change before the text starts
+    # typing -- otherwise the previous speaker's name sits over the animation and
+    # only disappears when the finished frame is repainted.
+    if (( DLG_NO_PLATE )); then
+        for (( row = PLATE_T; row < BOX_T; row++ )); do
+            (( row >= 1 )) || continue
+            out+=$'\e'"[${row};${BOX_L}H"$(_erase_w)
+        done
+    fi
     for (( row = BOX_T + 1; row < BOX_B; row++ )); do
         i=$(( row - BOX_T ))                     # 1..BODY_H-1
         out+=$'\e'"[${row};${BOX_L}H"$BOX_BLACK$BOX_PINK"|"
@@ -999,6 +1025,7 @@ _typewriter() {
     (( ${#shown_name} > 0 )) && plate=$(( $(_cells "$shown_name") + 2 ))
     _box_geom "$plate"
     _dlg_wrap
+    DLG_NO_PLATE=$(( plate == 0 ))      # so the typing clears a stale plate
     local -a rows=("${DLG_TOP[@]}")
     local -a upto=()
     local ri total=0 r
@@ -1127,6 +1154,10 @@ BOX_WHITE=$'\e[38;2;245;245;245m'
 BOX_BLACK=$'\e[48;2;0;0;0m'
 
 _blank() { local n=${1:-0} out=""; while ((n-- > 0)); do out+=" "; done; printf '%s' "$out"; }
+# Erase a row back to the terminal's own colours.  Writing black-background
+# spaces instead would smear a black bar across the background art, which is
+# exactly what the plate used to do.
+_erase_w() { local n=${1:-0}; printf '%s[0m%s[K' "$ESC" "$ESC"; }
 _dash() { local seg; seg=$(_blank "${1:-0}"); printf '%s' "${seg// /-}"; }
 
 # cells, not bytes: a scene may use non-ASCII in a name or a line
@@ -1270,7 +1301,7 @@ _dialogue_frame() {
         local _r
         for (( _r = PLATE_T; _r < BOX_T; _r++ )); do
             (( _r >= 1 )) || continue
-            out+=$'\e'"[${_r};${BOX_L}H"$(_blank "$BOX_W")
+            out+=$'\e'"[${_r};${BOX_L}H"$(_erase_w)
         done
     fi
 
@@ -1288,16 +1319,16 @@ _dialogue_frame() {
     # The plate: its own rows above the box, butted onto the corner.  Two rows --
     # a rule, then the name -- and no rule under the name, so it opens into the
     # box below it.
+    # The plate is only as wide as the name.  It used to pad out to the box
+    # width in black, which painted a black bar across the background for the
+    # whole rest of the row.
     if (( plate > 0 )); then
-        out+=$'\e'"[${PLATE_T};${BOX_L}H"$BOX_BLACK
-        out+=$BOX_WHITE"+"$(_dash "$PLATE_W")"+"
-        out+=$BOX_BLACK$(_blank $(( BOX_W - PLATE_W - 2 )))
-        # the name, with one cell of padding either side
+        out+=$'\e'"[${PLATE_T};${BOX_L}H"$BOX_BLACK$BOX_WHITE
+        out+="+"$(_dash "$PLATE_W")"+"
         out+=$'\e'"[${NAME_T};${BOX_L}H"
         out+=$BOX_BLACK$BOX_WHITE"| "$shown_name
         out+=$(_blank $(( PLATE_W - $(_cells "$shown_name") - 1 )))
         out+=" |"
-        out+=$BOX_BLACK$(_blank $(( BOX_W - PLATE_W - 2 )))
     fi
 
     # Every row is exactly BOX_W cells.  Getting this wrong is invisible on the

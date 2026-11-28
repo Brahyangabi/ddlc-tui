@@ -12,9 +12,9 @@
 bg residential
 playmusic 1.02
 
-cast sayori
 veil sayori
 hide sayori
+cast sayori
 sayori: Heeeeeeeyyy!!
 
 text I see an annoying girl running toward me from the distance, waving her arms in the air like she's totally oblivious to any attention she might draw to herself.
