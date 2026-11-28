@@ -132,6 +132,19 @@ departures fade out, anyone whose place changed slides.  Positions come from how
 many characters are on screen, the way DDLC lays them out: one centred, two
 left/right, three left/centre/right, four spread.
 
+Names are matched without case: `unhide Sayori` and `unhide sayori` are the same
+instruction, because a script is prose and prose capitalises names.  (This used
+to bite: a capitalised `unhide` quietly found nobody, so the character stayed
+invisible with her name in the plate.)
+
+`bg NAME` moves to another room.  The old art dims out to black and the new one
+lights up from it, 0.7s in all -- `BG_FADE_MS` in `scripts/scene.sh`.  The mix
+is driven by the clock rather than by a frame count: a frame is a full re-render
+of the room, so on a wide terminal a fixed number of frames and a fixed sleep
+adds up to a fade that visibly overruns.  Asking for a background that does not
+exist fades the old one out and leaves a dark stage, with a warning at the end
+of the scene, rather than cutting.
+
 ### Music
 
 `playmusic NN` plays `music/NN*.ogg` -- the number is the key, so `playmusic
@@ -201,6 +214,55 @@ The name plate and the sprite are independent, so all four combinations work:
 on stage and named, on stage and `???`, off stage and named, off stage and
 `???`.  `hide` removes her at once rather than fading -- someone out of sight is
 not something to animate.  `leave` is still the one that fades.
+
+### The player's files
+
+`filesystem/characters/*.chr` are the four files DDLC deletes as part of the
+story -- and each is what that character actually left behind:
+
+| file | what it is |
+|---|---|
+| `sayori.chr` | Ogg Vorbis, a voice recording |
+| `natsuki.chr` | a JPEG |
+| `monika.chr` | a PNG |
+| `yuri.chr` | base64, a long note |
+
+A deleted file that comes back on restart is not deleted, and the repo cannot
+be the place they live: `git checkout` would restore them.  So `filesystem/` is
+the **master copy** -- pristine, versioned, the thing you ship -- and on first
+run those files are copied into a working directory the player owns:
+
+```
+~/.local/share/ddlc-tui/characters/*.chr    the files, as they are now
+```
+
+`DDLC_FS_DIR` overrides the location.  Everything the game does happens in that
+copy, so `files delete sayori` removes her for good, across restarts, and the
+master copy in the repo is never touched.
+
+```sh
+scripts/scene.sh --verbs | grep -A3 files
+```
+
+```
+files                       list what is still there
+files exists sayori         the exit status is the answer
+files delete sayori         gone, and it stays gone
+files restore               bring back everything deleted
+files reset                 throw the working copy away entirely
+ifnot sayori.chr DIRECTIVE  run DIRECTIVE only if she is gone
+ifexists sayori.chr ...     ...only if she is still there
+read yuri.chr               read a file in the dialogue box
+```
+
+`read` works out what the file is from its bytes rather than its name: a note
+pages in the box the way the note should be read, a picture says what it is,
+a recording plays if there is anything to play it with.  Long notes page with
+space, `q` leaves.
+
+`scripts/scenes/files-demo.txt` walks through all of it.  `scripts/tests/files-test.sh`
+checks the part that is easy to break by accident: that a delete survives a
+restart, and that the repo's copies do not.
 
 ### Fades, hops and moving on to the next scene
 

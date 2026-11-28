@@ -30,6 +30,7 @@ export DDLC_ROOT
 . "$here/lib/sprites.sh"
 . "$here/lib/stage.sh"
 . "$here/lib/music.sh"
+. "$here/lib/filesystem.sh"
 
 ESC=$'\e'
 die()  { printf 'scene.sh: %s\n' "$1" >&2; exit "${2:-1}"; }
@@ -124,6 +125,15 @@ scene.sh vocabulary -- a scene file is one directive per line
                           the second one changes pose and says the line in the
                           same breath, which is how DDLC does it.
   jump CHAR [MS]          a quick hop: up and back down, once
+  files [op ARG]          the player's own files: no args lists them.
+                          `files delete sayori`, `files restore` (bring back
+                          everything deleted), `files reset` (start over).
+                          These live in a working copy outside the repo, so a
+                          deleted .chr stays deleted across restarts.
+  ifnot FILE DIRECTIVE    run DIRECTIVE only if FILE is gone -- the other way
+  ifexists FILE DIRECTIVE ...; same, only if it is still there
+  read FILE               read a .chr: notes page in the dialogue box, a
+                          recording plays, a picture says what it is
   next FILE               fade to black and continue in another scene file
                           (`next second-scene-act1.txt`, or a path)
   sayori hide: TEXT       she says it and is gone -- the line stays on screen
@@ -159,7 +169,12 @@ fi
 # value the current animation started from; the tween walks between them.
 BG=""
 BG_FROM=""          # the background being faded out from, if any
-BG_LAYER=""         # the exact bytes draw() should use for the stage, when set
+BG_LAYER=""         # the exact bytes draw() should use for the stage
+BG_LAYER_SET=0      # ...and whether that empty string means "blank stage".
+                    # During a fade the middle of the transition really is a
+                    # blank layer; without this flag an empty BG_LAYER reads as
+                    # "not set", draw() falls back to the cache, and the old
+                    # room flashes back at the darkest point of the fade.
 declare -A A_VAR=() A_POS=() A_ALPHA=() A_SCALE=()
 # characters taken off stage by `hide`: still able to talk, not drawn
 declare -A HIDDEN=()
@@ -353,7 +368,11 @@ draw() {
     if [[ -n $BG || -n ${BG_FROM:-} ]]; then
         # every row opens with its own cursor move, so the row newlines have to
         # go too: a written newline scrolls the screen (see appear.sh)
-        frame+=${BG_LAYER:-$(tr -d "\036\r\n" < "$_plan.bg")}
+        if (( BG_LAYER_SET )); then
+            frame+=$BG_LAYER
+        else
+            frame+=$(tr -d "\036\r\n" < "$_plan.bg")
+        fi
     fi
     # The plate rows are repainted with the stage *before* the cast is drawn, not
     # after.  They are two rows of background that the characters stand in front
@@ -376,56 +395,88 @@ draw() {
 # the new picture instead of one image being swapped for another.  Done in one
 # pass here rather than in draw(), because it is a transition, not a state.
 _bg_fade() {
-    local to=$1 tmp oldplan
-    tmp=${_plan}.fade
-    oldplan=${_plan}.fadeplan
-    # what is on screen now, in the same layer format draw() would have used
-    if [[ -n $BG && -s $_plan.bg ]]; then
-        BG_LAYER=$(tr -d "\036\r\n" < "$_plan.bg")
-    else
-        BG_LAYER=""
-    fi
-    printf 'bg 1 %s 0\n' "$to" > "$oldplan"
-    LC_ALL=C awk -v PLAN="$oldplan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
-        -f "$here/lib/render.awk" "$oldplan" "$to" > "$tmp" 2>/dev/null || return 1
-    local frames=$FRAMES i t layer
-    (( frames > 0 )) || frames=1
-    for (( i = 1; i <= frames; i++ )); do
-        t=$(awk -v i="$i" -v n="$frames" 'BEGIN{printf "%.6f", i / n}')
-        layer=$BG_LAYER
-        if [[ -n $layer ]]; then
-            layer+=$(tr -d "\036\r\n" < "$tmp")
-        else
-            layer=$(tr -d "\036\r\n" < "$tmp")
-        fi
-        BG_LAYER=$layer
+    local to=$1 plan=$_plan.fadeplan a layer t0 now half_ms
+    [[ -n $BG && $to != "$BG" ]] || return 1
+
+    # A cross-dissolve, done as two halves through black: the old room darkens
+    # out, then the new one lights up.  The renderer can dim a background
+    # towards black by a factor, which is exactly a fade; it cannot blend two
+    # pictures, and an overlap would look like a doubled image anyway.  Going
+    # through black is what DDLC does and it is what the terminal can show.
+    #
+    # Each half runs on a clock rather than a frame count.  A frame is a full
+    # re-render, which on a wide terminal costs more than a sleep does, so a
+    # fixed number of frames with a fixed sleep turns 0.7s of fade into two
+    # seconds of drifting.  Instead the mix is derived from the elapsed time:
+    # whatever frames fit in the budget are the frames you get.
+    half_ms=$(( BG_FADE_MS / 2 ))
+
+    # ---- the old room, out ----------------------------------------------
+    t0=$(now_ms)
+    while :; do
+        now=$(now_ms); local left=$(( half_ms - (now - t0) ))
+        (( left <= 0 )) && break
+        a=$(awk -v l="$left" -v n="$half_ms" 'BEGIN{printf "%.4f", l / n}')
+        printf 'bg 1 %s %s\n' "$BG" "$a" > "$plan"
+        layer=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
+            -f "$here/lib/render.awk" "$plan" "$BG" 2>/dev/null | tr -d "\036\r\n")
+        BG_LAYER=$layer; BG_LAYER_SET=1
         draw
-        (( i < frames )) && sleep "$(awk -v ms="$BG_FADE_MS" -v n="$frames" \
-            'BEGIN{printf "%.3f", ms / 1000 / n}')"
     done
-    BG_LAYER=""
-    rm -f "$tmp" "$oldplan"
+
+    # the moment between: black, and the cache for the old room no longer holds
+    BG_LAYER=""; BG_LAYER_SET=1
+    draw
+
+    # ---- the new room, in ------------------------------------------------
+    # The render of the incoming art is charged to the second half's budget:
+    # it is a full pass over the picture, and paying for it on top of the fade
+    # is what made the whole thing run long.
+    t0=$(now_ms)
+    _bg_render_for "$to"
+    while :; do
+        now=$(now_ms); local left=$(( half_ms - (now - t0) ))
+        (( left <= 0 )) && break
+        a=$(awk -v l="$left" -v n="$half_ms" 'BEGIN{printf "%.4f", 1 - l / n}')
+        printf 'bg 1 %s %s\n' "$to" "$a" > "$plan"
+        layer=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
+            -f "$here/lib/render.awk" "$plan" "$to" 2>/dev/null | tr -d "\036\r\n")
+        BG_LAYER=$layer; BG_LAYER_SET=1
+        draw
+    done
+    BG_LAYER=""; BG_LAYER_SET=0
+    rm -f "$plan"
+    return 0
+}
+
+# Render a background into the cache without making it the current one.  The
+# cache is keyed on $BG, so this borrows it.
+_bg_render_for() {
+    local keep=$BG
+    BG=$1
+    _bg_render
+    BG=$keep
 }
 
 # Fade the stage out where there is nothing to fade *to* -- the next room has no
 # art yet.  Same mix as a cross-fade, run to zero: the picture darkens and is
 # gone, so a missing background reads as a fade rather than a hole.
 _bg_fade_out() {
-    local tmp=${_plan}.fadeout plan=${_plan}.fadeoutplan frames=$FRAMES i a
-    [[ -n $BG && -s $_plan.bg ]] || return 0
-    (( frames > 0 )) || frames=1
-    for (( i = 1; i <= frames; i++ )); do
-        a=$(awk -v i="$i" -v n="$frames" 'BEGIN{printf "%.4f", 1 - i / n}')
+    local plan=${_plan}.fadeoutplan a layer t0 now left
+    [[ -n $BG ]] || return 0
+    t0=$(now_ms)
+    while :; do
+        now=$(now_ms); left=$(( BG_FADE_MS - (now - t0) ))
+        (( left <= 0 )) && break
+        a=$(awk -v l="$left" -v n="$BG_FADE_MS" 'BEGIN{printf "%.4f", l / n}')
         printf 'bg 1 %s %s\n' "$BG" "$a" > "$plan"
-        LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
-            -f "$here/lib/render.awk" "$plan" "$BG" 2>/dev/null | tr -d "\036\r\n" > "$tmp"
-        BG_LAYER=$(cat "$tmp")
+        layer=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
+            -f "$here/lib/render.awk" "$plan" "$BG" 2>/dev/null | tr -d "\036\r\n")
+        BG_LAYER=$layer; BG_LAYER_SET=1
         draw
-        sleep "$(awk -v ms="$BG_FADE_MS" -v n="$frames" \
-            'BEGIN{printf "%.3f", ms / 1000 / n}')"
     done
-    BG_LAYER=""
-    rm -f "$tmp" "$plan"
+    BG_LAYER=""; BG_LAYER_SET=0
+    rm -f "$plan"
 }
 
 # Fade the whole stage (background and cast) through black, repaint, fade back.
@@ -448,6 +499,17 @@ _scene_fade() {
 }
 
 # ---- timing ----------------------------------------------------------------
+# milliseconds, as a plain integer, for a deadline
+now_ms() {
+    local t
+    if [[ -n ${EPOCHREALTIME:-} ]]; then
+        t=${EPOCHREALTIME//[.,]/}          # microseconds, as a plain integer
+        printf '%s\n' "$(( t / 1000 ))"
+    else
+        printf '%s\n' "$(( $(date +%s%N) / 1000000 ))"
+    fi
+}
+
 _now() { if [[ -n ${EPOCHREALTIME:-} ]]; then NOW=${EPOCHREALTIME/./}; else NOW=$(date +%s%6N); fi; }
 _sleep_until() {
     local target=$1 left
@@ -1018,6 +1080,7 @@ v_hide() {
     for who in "$@"; do
         [[ -n $who ]] || continue
         who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
+        who=${who,,}
         [[ -n ${A_VAR[$who]:-} ]] && drew=1
         A_ALPHA[$who]=0
         T_ALPHA[$who]=0
@@ -1036,9 +1099,14 @@ v_unhide() {
     for who in "$@"; do
         [[ -n $who ]] || continue
         who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
+        # Character keys are the sprite folder names, which are lower case.  A
+        # script says `unhide Sayori` as often as `unhide sayori`, and matching
+        # the two is the difference between her coming back and staying gone.
+        who=${who,,}
         [[ -n ${A_VAR[$who]:-} ]] || continue
         unset 'HIDDEN[$who]'
         T_ALPHA[$who]=1
+        T_SCALE[$who]=${T_SCALE[$who]:-$SPEAK_IDLE}
     done
     tween "$APPEAR_MS"
 }
@@ -1275,6 +1343,67 @@ v_jump() {
     draw
 }
 
+# ---- the player's files ----------------------------------------------------
+# DDLC deletes .chr files as part of the story, so those are not repo files at
+# run time: they live in a working copy the player owns (see lib/filesystem.sh).
+# `files` with no argument lists what is still there.
+v_files() {
+    local a=${1:-} b=${2:-}
+    case $a in
+        "")
+            local one out=""
+            for one in $(filesystem_ls); do out+="$one.chr "; done
+            printf 'files: %s\n' "${out:-none}"
+            ;;
+        exists)   filesystem_exists "$b" ;;
+        delete)   filesystem_delete "$b" || warn "files: no such file: $b" ;;
+        restore)  filesystem_restore ;;
+        reset)    filesystem_reset ;;
+        write)    filesystem_write "$b" "${3:-}" || warn "files: cannot write $b" ;;
+        move)     filesystem_move "$b" "${3:-}" || warn "files: cannot move $b" ;;
+        *)        die "files: don't know '$a' (try: files, exists, delete, restore, reset)" ;;
+    esac
+}
+v_resetfiles() { filesystem_restore; }
+
+# read FILE -- show what the file actually is, in the game's own box.  A note
+# that was left as base64 reads as a note; a picture says what it is; a
+# recording plays if there is anything to play it with.
+v_read() {
+    local f=${1:-}
+    [[ -n $f ]] || die "read wants a file"
+    # a bare name means the player's own copy
+    if [[ ! -r $f ]]; then
+        _ddlc_fs_init || true
+        f=$(filesystem_path "${f%.chr}")
+    fi
+    [[ -r $f ]] || { warn "read: no such file: $1"; return 0; }
+    bash "$here/read-chr.sh" --cols "$COLS" --rows "$ROWS" "$f"
+    draw
+}
+
+# A scene can branch on whether a file is still there -- that is the whole point
+# of deleting one.  The rest of the line is another directive, parsed the same
+# way as any other:
+#
+#   files delete sayori
+#   ifnot sayori.chr sayori: It's okay, I remember you.
+#
+v_ifnot() {
+    local f=${1:-}
+    shift || true
+    [[ -n $f ]] || die "ifnot wants a file"
+    filesystem_exists "$f" && return 0
+    _run_line "$*"
+}
+v_ifexists() {
+    local f=${1:-}
+    shift || true
+    [[ -n $f ]] || die "ifexists wants a file"
+    filesystem_exists "$f" || return 0
+    _run_line "$*"
+}
+
 # next FILE  (alias `goto`) -- move on to another scene.  The stage fades to
 # black, the scene file takes over with a clean screen, and the new background
 # fades up: a place in the script to hand over, not a hard cut.
@@ -1311,6 +1440,7 @@ v_pose() {
     # while she is hidden must land on her, not be queued as "for when she walks
     # on".  That queue is for characters who have not been cast at all.
     local who; who=$(ddlc_character_of "$name" 2>/dev/null || printf '%s' "$name")
+    who=${who,,}
     if [[ -n ${A_VAR[$who]:-} ]]; then
         local want=$variant
         [[ $variant == */* ]] || want=$who/$variant
@@ -1675,13 +1805,15 @@ if [[ -t 1 ]]; then
 fi
 
 # ---- run -------------------------------------------------------------------
-ln=0
-while IFS= read -r line || [[ -n $line ]]; do
-    ln=$((ln + 1))
+# One directive.  A function, not a loop body, because a directive can hold
+# another one: `ifnot sayori.chr sayori: It's okay, I remember you.` runs a line
+# when a file is gone, and that line has to be parsed exactly like any other.
+_run_line() {
+    local line=$1
     line=${line%%#*}
     line=${line#"${line%%[![:space:]]*}"}
     line=${line%"${line##*[![:space:]]}"}
-    [[ -z $line ]] && continue
+    [[ -n $line ]] || return 0
     # "natsuki pose HandsOnWaist2: Not like I made it for you!" -- a pose change
     # and her line on one line.  This has to be matched before the plain
     # "name: text" shorthand, or the whole thing would be read as her name.
@@ -1696,7 +1828,7 @@ while IFS= read -r line || [[ -n $line ]]; do
         MOTION_NEXT=""
         [[ $POSE_TAIL == *" "* ]] && MOTION_NEXT=${POSE_TAIL#* }
         v_say "${BASH_REMATCH[1]}: ${BASH_REMATCH[3]}"
-        continue
+        return 0
     fi
     # "sayori pose ori18 hide: Yes!  Let's go~!" -- a pose, the line, and she is
     # gone.  Both forms are read before the plain shorthand, or "sayori hide"
@@ -1705,24 +1837,24 @@ while IFS= read -r line || [[ -n $line ]]; do
         SAY_POSE_NEXT=${BASH_REMATCH[2]}
         SAY_HIDE_NEXT=1
         v_say "${BASH_REMATCH[1]}: ${BASH_REMATCH[3]}"
-        continue
+        return 0
     fi
     if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+hide:[[:space:]]*(.*)$ ]]; then
         SAY_HIDE_NEXT=1
         v_say "${BASH_REMATCH[1]}: ${BASH_REMATCH[2]}"
-        continue
+        return 0
     fi
     if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+pose[[:space:]]+([^:[:space:]]+)$ ]]; then
         v_pose "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
-        continue
+        return 0
     fi
     if [[ $line =~ ^(text|say)[[:space:]]*:[[:space:]]*(.*)$ ]]; then
         v_text "${BASH_REMATCH[2]}"   # "text: foo" is narration, not a speaker
-        continue
+        return 0
     fi
     if [[ $line == *:* && $line != bg* && $line != cast* ]]; then
         v_say "$line"        # "name: text" shorthand
-        continue
+        return 0
     fi
     verb=${line%% *}
     # A script is written by a person.  `Unhide Sayori` and `unhide sayori` mean
@@ -1757,9 +1889,19 @@ while IFS= read -r line || [[ -n $line ]]; do
         unhide)     v_unhide $rest ;;
         pose)       v_pose $rest ;;
         jump)       v_jump $rest ;;
+        files)      v_files $rest ;;
+        ifnot)      v_ifnot $rest ;;
+        ifexists)   v_ifexists $rest ;;
+        read)       v_read $rest ;;
         next|goto)  v_next $rest ;;
         *)        die "line $ln: don't know '$verb' (try --verbs)" ;;
     esac
+}
+
+ln=0
+while IFS= read -r line || [[ -n $line ]]; do
+    ln=$((ln + 1))
+    _run_line "$line"
 done < "$SCENE"
 
 # ---- hand over to the next scene ------------------------------------------
