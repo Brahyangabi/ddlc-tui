@@ -912,16 +912,24 @@ _fits_at() {   # _fits_at SKIP_NAME POS WIDTH
 # they will overlap, and that is the scene's problem rather than something to
 # silently paper over.
 ddlc_pack() {   # ddlc_pack W1 W2 ... -> "x1 x2 ..." (fractions, left edges)
-    local -a want=("$@") pos=() c=$COLS gap=2 total=0 i n=${#want[@]}
+    local -a want=("$@") pos=() c=$COLS gap=4 total=0 i n=${#want[@]}
     for i in "${want[@]}"; do total=$((total + i)); done
     total=$((total + gap * (n - 1)))
     local spare=$(( (c - 1) - total ))
-    (( spare < 0 )) && spare=0
-    local cur=$(( spare / 2 ))
-    for ((i = 0; i < n; i++)); do
-        pos+=("$(awk -v x="$cur" -v c="$c" 'BEGIN{ printf "%.6f", x / c }')")
-        cur=$(( cur + want[i] + gap ))
-    done
+    if (( n > 1 && spare < 0 )); then
+        local span=$(( (c - 1) - want[n - 1] ))
+        (( span < 0 )) && span=0
+        for ((i = 0; i < n; i++)); do
+            pos+=("$(awk -v i="$i" -v n="$n" -v sp="$span" -v c="$c" 'BEGIN{ printf "%.6f", (sp * i / (n - 1)) / c }')")
+        done
+    else
+        (( spare < 0 )) && spare=0
+        local cur=$(( spare / 2 ))
+        for ((i = 0; i < n; i++)); do
+            pos+=("$(awk -v x="$cur" -v c="$c" 'BEGIN{ printf "%.6f", x / c }')")
+            cur=$(( cur + want[i] + gap ))
+        done
+    fi
     printf '%s\n' "${pos[*]}"
 }
 
