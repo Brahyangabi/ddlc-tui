@@ -241,6 +241,10 @@ music_stop() {
 # and exits.  No IPC socket, no sender, no latency.
 #
 #   music_sfx select1       play sfx/select1.ogg, for its own duration
+# Resolved once: this function runs on every arrow key, and a `command -v` fork
+# per keypress is exactly the kind of cost that shows up as input lag.
+SND_MPV=""
+SND_MPV_CHECKED=0
 music_sfx() {
     local name=${1:-} path=""
     [[ -n $name ]] || return 0
@@ -248,11 +252,17 @@ music_sfx() {
     [[ -r $path ]] || return 0
     # Only if there is a player at all.  A machine with no mpv gets silence, not
     # a stray error per keypress.
-    command -v mpv >/dev/null 2>&1 || return 0
-    # Detached and muted as a player: --no-terminal keeps it from grabbing the
-    # tty, which would fight with the game for key presses.
-    mpv --no-video --no-terminal --really-quiet --audio-display=no \
-        --no-input --volume=100 -- "$path" >/dev/null 2>&1 &
+    if (( ! SND_MPV_CHECKED )); then
+        SND_MPV_CHECKED=1
+        SND_MPV=$(command -v mpv 2>/dev/null || true)
+    fi
+    [[ -n $SND_MPV ]] || return 0
+    # --input-terminal=no keeps the cue from reading the keyboard, which would
+    # fight the game for key presses.  It matters that this is spelled out: there
+    # is no mpv option called "input", so the --input-terminal=no this used to pass was an
+    # unknown option, and mpv exits at startup rather than playing anything.
+    "$SND_MPV" --no-video --no-terminal --really-quiet --audio-display=no \
+        --input-terminal=no --volume=100 -- "$path" >/dev/null 2>&1 &
     # Reap finished cues without waiting on them: each one is a process, and a
     # menu session makes a lot of them.
     _sfx_reap

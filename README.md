@@ -39,6 +39,12 @@ Requirements: a truecolor (24-bit) terminal, `bash` 4+, `awk`, `tput`, and
 install; `mpv` is a package away (`apt install mpv`) and is only needed for
 sound — the game runs silently without it, and says so once on stderr.
 
+`scripts/tests/music-test.sh` checks the audio against a strict stand-in for mpv
+(`scripts/tests/stub-mpv`), which rejects options mpv would reject and models the
+playlist rule below. It cannot hear anything, but it catches the two audio bugs
+that actually happened: commands real mpv refuses, and a cue that disturbs the
+music.
+
 The music is driven over mpv's IPC socket by a single long-lived player
 process, which is what lets a track fade out instead of being cut. `socat`,
 `nc` or `python3` is used to talk to it, whichever is present; `python3` is

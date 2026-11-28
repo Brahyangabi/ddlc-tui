@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+# stub-mpv -- a stand-in for mpv that is strict about what it is told.
+#
+# It exists because two audio bugs shipped that a permissive stub had blessed:
+# one where the stub said "success" to a command real mpv would have refused,
+# and one where an option name did not exist and real mpv would have exited at
+# startup.  So this one rejects unknown options the way mpv does, and models the
+# playlist rule from player/command.c that append-play depends on.
+#
+#   PATH=scripts/tests:$PATH  (after renaming or symlinking it to "mpv")
+#   STUB_MPV_LOG=/tmp/log bash scripts/tests/music-test.sh
+import json, os, socket, sys, threading, time
+
+# Real mpv option names (from its options table).  --no-X negates X, and that is
+# the only way a "no-" name is legal -- which is the trap that broke the cue.
+TOGGLES = {'video', 'terminal', 'input-terminal', 'audio', 'input-ipc-server'}
+VALUED = {'audio-display', 'volume', 'idle', 'loop-file', 'input-ipc-server', 'aid'}
+# booleans that are only ever written as an option, never as --no-X
+BARE = {'really-quiet', 'quiet', 'version', 'help', 'input-terminal'}
+
+args = sys.argv[1:]
+for a in args:
+    if a == '--' or not a.startswith('--'):
+        continue
+    name = a[2:].split('=', 1)[0]
+    if name.startswith('no-'):
+        if name[3:] not in TOGGLES:
+            sys.stderr.write("Error parsing option %s (option not found)\n" % name)
+            sys.exit(2)
+    elif name not in VALUED and name not in BARE:
+        sys.stderr.write("Error parsing option %s (option not found)\n" % name)
+        sys.exit(2)
+
+log = open(os.environ.get('STUB_MPV_LOG', '/tmp/stub_mpv.log'), 'a', buffering=1)
+
+if not any(a.startswith('--input-ipc-server=') for a in args):
+    files = [a for a in args if not a.startswith('--')]
+    log.write('ONESHOT %s\n' % (os.path.basename(files[-1]) if files else '?'))
+    time.sleep(0.05)
+    sys.exit(0)
+
+sock_path = [a.split('=', 1)[1] for a in args if a.startswith('--input-ipc-server=')][0]
+log.write('START pid=%d\n' % os.getpid())
+
+playlist, current, loop_next = [], None, [False]
+
+def describe():
+    return ' '.join(('*' if i == current else '') + os.path.basename(e['file'])
+                    for i, e in enumerate(playlist)) or '(empty)'
+
+def start(idx):
+    global current
+    current = idx
+    if loop_next[0]:
+        playlist[idx]['loop'] = True
+    log.write('PLAYING %s | list: %s\n' % (os.path.basename(playlist[idx]['file']), describe()))
+
+def handle(conn):
+    buf = b''
+    while True:
+        try:
+            chunk = conn.recv(4096)
+        except OSError:
+            return
+        if not chunk:
+            return
+        buf += chunk
+        while b'\n' in buf:
+            line, buf = buf.split(b'\n', 1)
+            if not line.strip():
+                continue
+            try:
+                msg = json.loads(line)
+            except Exception:
+                continue
+            cmd = msg.get('command') or []
+            if not cmd:
+                continue
+            name, err = cmd[0], 'success'
+            if name == 'loadfile':
+                f = cmd[1]
+                mode = cmd[2] if len(cmd) > 2 else 'replace'
+                entry = {'file': f, 'loop': loop_next[0]}
+                if mode == 'replace':
+                    playlist.clear(); playlist.append(entry); start(0)
+                else:
+                    playlist.append(entry)
+                    # the rule from player/command.c: append-play only starts
+                    # when there is no current entry
+                    if mode == 'append-play' and current is None:
+                        start(len(playlist) - 1)
+                    else:
+                        log.write('QUEUED %s\n' % os.path.basename(f))
+            elif name == 'set_property':
+                k, v = cmd[1], cmd[2]
+                if k == 'loop-file':
+                    if current is not None:
+                        playlist[current]['loop'] = v in ('inf', 'yes', True)
+                    else:
+                        loop_next[0] = v in ('inf', 'yes', True)
+                    log.write('SET loop-file=%s\n' % v)
+                else:
+                    log.write('SET %s=%s\n' % (k, v))
+            elif name == 'playlist-move':
+                i, j = int(cmd[1]), int(cmd[2])
+                if 0 <= i < len(playlist) and 0 <= j <= len(playlist):
+                    playlist.insert(j, playlist.pop(i))
+                    log.write('MOVED %d->%d | %s\n' % (i, j, describe()))
+                else:
+                    log.write('MOVE FAILED %d->%d | %s\n' % (i, j, describe())); err = 'error'
+            elif name == 'playlist-remove':
+                i = int(cmd[1])
+                if 0 <= i < len(playlist):
+                    playlist.pop(i)
+                    if current is not None:
+                        if i < current:
+                            current -= 1
+                        elif i == current:
+                            current = None
+                    log.write('REMOVED %d | %s\n' % (i, describe()))
+                else:
+                    err = 'error'
+            elif name == 'stop':
+                playlist.clear(); current = None; log.write('STOP\n')
+            elif name == 'quit':
+                log.write('QUIT\n')
+                try: conn.sendall(b'{"error":"success"}\n')
+                except OSError: pass
+                os._exit(0)
+            else:
+                log.write('OTHER %s\n' % ' '.join(map(str, cmd)))
+            try: conn.sendall(('{"error":"%s"}\n' % err).encode())
+            except OSError: return
+
+if os.path.exists(sock_path):
+    os.unlink(sock_path)
+srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+srv.bind(sock_path); srv.listen(8)
+log.write('LISTEN %s\n' % sock_path)
+
+def accept_loop():
+    while True:
+        try:
+            conn, _ = srv.accept()
+        except OSError:
+            return
+        threading.Thread(target=handle, args=(conn,), daemon=True).start()
+
+threading.Thread(target=accept_loop, daemon=True).start()
+while True:
+    time.sleep(0.05)
