@@ -178,6 +178,8 @@ PLAYER_NAME=${PLAYER_NAME:-${DDLC_PLAYER_NAME:-MC}}
 # bash counts bytes; the renderer needs cells.  Glyphs in these .ans files are
 # 3-byte braille, so cells = bytes/3, computed once per variant.
 declare -A WIDTH=() HEIGHT=() FILE_H=() INK_L=() INK_R=() INK_T=() INK_B=() FILE_W=()
+# the middle of her body, per variant, for keeping poses aligned
+declare -A BODY_C=()
 # measure once per (file, scale) and remember it
 # widths and heights are at scale 1; these apply the character's base scale
 # the ink width of a sprite at its base scale -- this is what the layout packs,
@@ -187,7 +189,25 @@ sprite_width() {   # sprite_width VARIANT [CHAR]
     [[ -n ${WIDTH[$v]:-} ]] || _measure "$v"
     local sc=1
     [[ -n $c && -n ${BASE_SCALE[$c]:-} ]] && sc=${BASE_SCALE[$c]}
-    awk -v w="${WIDTH[$v]}" -v s="$sc" 'BEGIN{printf "%d\n", w * s + 0.5}'
+    # Layout uses the pose's *canvas*, not its ink.  Ink is what she happens to
+    # have drawn on this frame -- an arm out, a wider skirt -- and centring on
+    # that slides her body sideways when she changes pose.  The canvas is the
+    # same for every pose of a character, so she stays put.
+    local w=${FILE_W[$v]:-${WIDTH[$v]}}
+    awk -v w="$w" -v s="$sc" 'BEGIN{printf "%d\n", w * s + 0.5}'
+}
+
+# Where the character actually stands, as a column in the file: the middle of the
+# dense part of her ink, not of the whole silhouette.  A raised arm or an
+# outstretched hand widens the silhouette but does not move her, so aligning on
+# the silhouette's centre makes her drift between poses -- Sayori's 3a sits three
+# cells left of every other pose.  This finds the widest band of columns that all
+# carry a real amount of ink and calls its middle her body.
+body_centre() {   # body_centre VARIANT -> column, 1-based
+    local v=$1
+    [[ -n ${BODY_C[$v]:-} ]] && { printf '%s\n' "${BODY_C[$v]}"; return 0; }
+    BODY_C[$v]=$(LC_ALL=C awk -f "$here/lib/body.awk" "$v")
+    printf '%s\n' "${BODY_C[$v]}"
 }
 # the file's height at that scale, for standing her on the floor
 sprite_file_height() {
@@ -262,10 +282,10 @@ draw() {
     for name in $order; do
         key=${A_VAR[$name]}
         [[ -n ${INK_L[$key]:-} ]] || _measure "$key"
-        placelist+="$name|${A_SCALE[$name]}|${BASE_SCALE[$name]:-1}|${A_POS[$name]}|${A_ALPHA[$name]}|${INK_L[$key]}|${INK_B[$key]}|${FILE_H[$key]}"$'\n'
+        placelist+="$name|${A_SCALE[$name]}|${BASE_SCALE[$name]:-1}|${A_POS[$name]}|${A_ALPHA[$name]}|${INK_L[$key]}|${INK_B[$key]}|${FILE_H[$key]}|$(body_centre "$key")|${FILE_W[$key]:-0}"$'\n'
     done
     local i=0
-    while IFS='|' read -r name sc_ b_ p_ a_ il_ ib_ fh_; do
+    while IFS='|' read -r name sc_ b_ p_ a_ il_ ib_ fh_ bc_ fw_; do
         [[ -n $name ]] || continue
 
         # A_POS is the fraction of the screen the character's leftmost *ink*
@@ -276,11 +296,19 @@ draw() {
         # grows.  And the renderer puts sprite row y at LY+y-1, so the last row
         # lands on ROWS only when LY = ROWS - height + 1; without the +1 she
         # stands one row up, which reads as floating.
+        # p is where the layout wants this character's canvas left edge.  Poses
+        # of the same character do not agree about where her body sits inside
+        # the canvas -- Sayori's 3a is three cells left of ori16 -- so the bodies
+        # are lined up rather than the canvas edges, and she does not slide when
+        # the pose changes.
         read -r x y sc <<< "$(awk -v s="$sc_" -v b="$b_" -v p="$p_" -v c="$COLS" \
-            -v l="$il_" -v ib="$ib_" -v fh="$fh_" -v r="$ROWS" 'BEGIN{
+            -v l="$il_" -v ib="$ib_" -v fh="$fh_" -v r="$ROWS" \
+            -v bc="$bc_" -v fw="$fw_" 'BEGIN{
                 sc = s * b
-                pad = (l - 1) * sc + 0.5
-                x = p * c - int(pad)
+                x = p * c
+                if (fw > 0 && bc > 0) x += (fw - 1) / 2 - (bc - 1)
+                else x -= int((l - 1) * sc + 0.5)
+                x = int(x + 0.5)
                 inkb = int((fh - ib) * sc + 0.5)
                 fhs = int(fh * sc + 0.5)
                 y = r - fhs + inkb + 1
@@ -992,8 +1020,10 @@ _dlg_text_rows() {
     # typing -- otherwise the previous speaker's name sits over the animation and
     # only disappears when the finished frame is repainted.
     if (( DLG_NO_PLATE )); then
-        # one row: the name sits directly on top of the frame
-        (( NAME_T >= 1 )) && out+=$'\e'"[${NAME_T};${BOX_L}H"$(_erase_w)
+        for (( row = PLATE_T; row < BOX_T; row++ )); do
+            (( row >= 1 )) || continue
+            out+=$'\e'"[${row};${BOX_L}H"$(_erase_w)
+        done
     fi
     for (( row = BOX_T + 1; row < BOX_B; row++ )); do
         i=$(( row - BOX_T ))                     # 1..BODY_H-1
@@ -1227,11 +1257,10 @@ _box_geom() {
     BOX_B=$(( BOX_T + BODY_H + 1 ))
     (( BOX_B > ROWS )) && BOX_B=$ROWS
 
-    # Only the name sits above the frame; there is no rule over it.  Drawing one
-    # put a second, shorter rule on the box's own top row, which showed up as a
-    # gap running past the end of the dialogue box.
-    NAME_T=$(( BOX_T - 1 ))
-    PLATE_T=$(( NAME_T - 1 ))          # kept for the erase path; may be 0
+    # The plate is two rows above the frame: its rule, then the name.  There is
+    # deliberately no rule *under* the name, so the box below opens into it.
+    PLATE_T=$(( BOX_T - PLATE_H ))
+    NAME_T=$(( PLATE_T + 1 ))
     PLATE_W=$pw
     (( PLATE_W > BODY_W - 2 )) && PLATE_W=$(( BODY_W - 2 ))
 }
@@ -1303,8 +1332,12 @@ _dialogue_frame() {
     (( plate > 0 && PLATE_T < 1 )) && { plate=0; PLATE_W=0; }
     # narration has no name, so it must not inherit the last one.  The old plate
     # rows are cleared as part of this frame, not left to be overwritten later.
-    if (( plate == 0 )) && (( NAME_T >= 1 )); then
-        out+=$'\e'"[${NAME_T};${BOX_L}H"$(_erase_w)
+    if (( plate == 0 )); then
+        local _r
+        for (( _r = PLATE_T; _r < BOX_T; _r++ )); do
+            (( _r >= 1 )) || continue
+            out+=$'\e'"[${_r};${BOX_L}H"$(_erase_w)
+        done
     fi
 
     local -a lines=()
@@ -1325,10 +1358,15 @@ _dialogue_frame() {
     # width in black, which painted a black bar across the background for the
     # whole rest of the row.
     if (( plate > 0 )); then
+        # Erase first, in the *terminal's* colours, then draw the plate over it.
+        # Erasing afterwards would run with the plate's black background still
+        # active and fill the rest of the row with black -- that is the bar.
+        out+=$'\e'"[${PLATE_T};${BOX_L}H"$(_erase_w)
+        out+=$'\e'"[${NAME_T};${BOX_L}H"$(_erase_w)
+        out+=$'\e'"[${PLATE_T};${BOX_L}H"
+        out+=$BOX_BLACK$BOX_WHITE"+"$(_dash "$PLATE_W")"+"
         out+=$'\e'"[${NAME_T};${BOX_L}H"
         out+=$BOX_BLACK$BOX_WHITE"| "$shown_name$BOX_BLACK" |"
-        # whatever used to be to the right of the name is not this line's plate
-        out+=$'\e'"[K"
     fi
 
     # Every row is exactly BOX_W cells.  Getting this wrong is invisible on the
