@@ -52,34 +52,19 @@ if ((ROWS == 0)); then
     [[ $ROWS =~ ^[0-9]+$ ]] && ((ROWS > 0)) || ROWS=${LINES:-24}
 fi
 
-# ---- fit the art to the window ---------------------------------------------
-# The art was drawn at 197x55, but not everyone has a window that size.  Scaling
-# it to fit with one factor leaves black bars on the sides the window is longer
-# than, which looks like a mistake rather than a design; so the axes scale
-# independently and the art covers the whole window.  On a window of the right
-# shape both factors are equal and nothing is distorted.
-ART_W=0 ART_H=0
+# ---- how big is the art? ----------------------------------------------------
+# The title art was drawn at a size it belongs at (197x55).  It is drawn 1:1:
+# scaling it blurs a picture made of half-cells, and letterboxing or stretching
+# it looks like a bug.  On a smaller terminal the art is cropped, which is a real
+# loss -- so say so and let the player decide, rather than refusing to start or
+# quietly mangling their screen.
 if [[ ! -r $TITLE_ART ]]; then
     printf 'title.sh: no title art at %s\n' "$TITLE_ART" >&2
     exit 1
 fi
 read -r _ _ _ _ ART_W ART_H <<< "$(LC_ALL=C awk -f "$here/lib/measure.awk" "$TITLE_ART")"
-
-read -r SCALE_Y SCALE_X <<< "$(awk -v aw="$ART_W" -v ah="$ART_H" -v c="$COLS" -v r="$ROWS" 'BEGIN{
-    sx = c / aw; sy = r / ah
-    # never scale up: past 1:1 there is no more detail, only blockiness
-    if (sx > 1) sx = 1
-    if (sy > 1) sy = 1
-    printf "%.6f %.6f", sy, sx
-}')"
-DRAW_W=$(awk -v w="$ART_W" -v s="$SCALE_X" 'BEGIN{printf "%d", w * s + 0.5}')
-DRAW_H=$(awk -v h="$ART_H" -v s="$SCALE_Y" 'BEGIN{printf "%d", h * s + 0.5}')
-# any leftover space is centred, so a slightly-too-short window still looks
-# deliberate instead of hugging one corner
-ART_X=$(( (COLS - DRAW_W) / 2 + 1 ))
-(( ART_X < 1 )) && ART_X=1
-ART_Y=$(( (ROWS - DRAW_H) / 3 + 1 ))
-(( ART_Y < 1 )) && ART_Y=1
+ART_TOO_SMALL=0
+if (( COLS < ART_W || ROWS < ART_H )); then ART_TOO_SMALL=1; fi
 
 # ---- helpers ----------------------------------------------------------------
 _blank() { local n=${1:-0} o=""; while ((n-- > 0)); do o+=" "; done; printf '%s' "$o"; }
@@ -233,7 +218,7 @@ _paint_art() {   # _paint_art [ALPHA]
     # A background layer, but drawn as a full-screen sprite: the sprite path
     # takes an alpha, which is what fades it in.  Position 1,1 and scale 1 at the
     # art's own size covers the screen exactly.
-    printf 'sp 1 title %s %s %s %s %s\n' "$ART_X" "$ART_Y" "$SCALE_Y" "$a" "$SCALE_X" > "$plan"
+    printf 'sp 1 title 1 1 1 %s\n' "$a" > "$plan"
     LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
         -v HASKEY=0 -v KEYFLOOD=0 -f "$here/lib/render.awk" "$plan" "$TITLE_ART" |
         tr -d '\n'
@@ -354,7 +339,37 @@ run_name_prompt() {
     done
 }
 
+# _confirm_small -- say what is about to be lost and ask.  Runs before the screen
+# is taken over, so the question is on the normal screen and survives Ctrl-C
+# without leaving the terminal in raw mode.
+_confirm_small() {
+    printf '\n'
+    printf '  This terminal is %dx%d cells.\n' "$COLS" "$ROWS"
+    printf '  The title screen was drawn at %dx%d, so it will be cropped\n' "$ART_W" "$ART_H"
+    printf '  and the menu may be cramped.\n\n'
+    printf '  Continue anyway? [y/N] '
+    local k=N
+    if _tty_raw; then
+        IFS= read -r -s -n1 k < /dev/tty || k=N
+        _tty_restore
+    else
+        k=y            # nobody to ask (piped output): carry on
+    fi
+    printf '\n'
+    case $k in
+        y|Y) return 0 ;;
+        *)   return 1 ;;
+    esac
+}
+
 # ---- run it -----------------------------------------------------------------
+if (( ART_TOO_SMALL )); then
+    if ! _confirm_small; then
+        printf 'Nothing started.  Run it again in a bigger window if you like.\n'
+        exit 0
+    fi
+fi
+
 trap cleanup EXIT
 printf '%s[?25l' "$ESC"          # the cursor stays hidden: this is a game screen
 printf '%s[H%s[2J' "$ESC" "$ESC"

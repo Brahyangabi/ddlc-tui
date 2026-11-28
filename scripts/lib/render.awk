@@ -197,9 +197,6 @@ FILENAME == PLAN {
         LY[NL] = $5 + 0
         LSCALE[NL] = $6 + 0
         LALPHA[NL] = $7 + 0
-        # optional: an independent horizontal scale, so a layer can be stretched
-        # to fill a window without bars.  Without it, x scales like y.
-        LSCALEX[NL] = ($8 == "") ? LSCALE[NL] : $8 + 0
     }
     next
 }
@@ -247,9 +244,8 @@ END {
         # top-left.  The caller does the anchoring: it knows which edge the
         # sprite is pinned to, so this only needs to know where to start.
         sc = LSCALE[L]; if (sc <= 0) sc = 1
-        scx = LSCALEX[L]; if (scx == "" || scx <= 0) scx = sc
         a = LALPHA[L]; if (a <= 0) continue
-        DW = int(w * scx + 0.5); if (DW < 1) DW = 1
+        DW = int(w * sc + 0.5); if (DW < 1) DW = 1
         DH = int(h * sc + 0.5); if (DH < 1) DH = 1
 
         cy = h; cx = (w + 1) / 2
@@ -260,7 +256,7 @@ END {
             SY[y] = sy
         }
         for (x = 1; x <= DW; x++) {
-            sx = int(cx + (x * w / DW - cx) / scx + 0.5)
+            sx = int(cx + (x * w / DW - cx) / sc + 0.5)
             if (sx < 1) sx = 1
             if (sx > w) sx = w
             SX[x] = sx

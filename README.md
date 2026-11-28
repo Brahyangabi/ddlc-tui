@@ -49,12 +49,21 @@ enter chooses.  Nothing is selected at first -- down lands on New Game, up lands
 on Close -- and the list does not wrap.  Only the selected entry is drawn bright
 and bold.
 
-The art is 197x55 cells and is drawn 1:1 when the window has room.  On a smaller
-window it is scaled down to *fill* the window -- nearest-neighbour, so it goes
-crunchy rather than blurry.  The two axes scale independently, so there are no
-black bars down the sides on a window that is not the same shape as the art; a
-title screen that refuses to draw, or that draws with letterboxing, looks like a
-bug.  It is never scaled up past 1:1.
+The art is 197x55 cells and is always drawn 1:1.  Scaling it came out glitchy --
+half-cell braille art does not take kindly to resampling -- and letterboxing or
+stretching it looks like a bug, so it is not scaled at all.  On a smaller window
+it is simply cropped, and because that is a real loss, `title.sh` says so first
+and asks before taking the screen over:
+
+```
+  This terminal is 173x42 cells.
+  The title screen was drawn at 197x55, so it will be cropped
+  and the menu may be cramped.
+
+  Continue anyway? [y/N]
+```
+
+Answering no leaves the shell untouched.
 
 **New Game** opens a name prompt: up to 15 characters, letters and digits and
 basic punctuation, no spaces.  Space or enter confirms; down moves to the OK row
