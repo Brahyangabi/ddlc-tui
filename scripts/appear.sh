@@ -346,7 +346,7 @@ LC_ALL=C awk "${COMMON[@]}" -v FRAME0=1 -v FRAME_LAST="$FRAMES" \
     -v PAINT_STAGE=1 -v PAINT_FIRST=1 -v STATIC=1 -v SEP=1 \
     -f "$here/lib/appear.awk" "${FILES[@]}" > "$fifo" 4>"$fifo" &
 renderer=$!
-trap 'kill "$renderer" 2>/dev/null || true; rm -f "$fifo"; cleanup' EXIT
+trap 'kill "${renderer:-}" 2>/dev/null || :; rm -f "$fifo"; cleanup' EXIT
 exec 3< "$fifo"          # unblocks once awk has opened its end
 
 # Show one frame per deadline.  A frame is a run of rows ending in a marker
