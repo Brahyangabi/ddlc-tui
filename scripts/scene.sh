@@ -127,12 +127,7 @@ SEAT=0            # bumped on every cast, so drawing order is stable
 # a little when she has the floor.  A_SCALE is 1 for the one speaking and
 # SPEAK_IDLE for the rest.
 SPEAK_IDLE=0.94
-# The art is dithered: a flat patch of wall is thirty shades a couple of levels
-# apart, so the renderer sends a fresh colour escape for almost every cell and a
-# frame is mostly escape bytes.  Snapping channels to this step merges those
-# runs.  The difference is invisible on screen; it is roughly a third of the
-# frame size.  1 disables it and gives the file's exact colours.
-QSTEP=${DDLC_QSTEP:-12}
+
 WHO_SPEAKS=""     # the character holding the floor, or "" for narration
 # the dialogue currently showing.  Kept as state, not just printed once, because
 # every animation redraws the scene and must paint the box back over the top.
@@ -196,7 +191,7 @@ _plan=""
 # most expensive thing here to parse and emit: it is dithered, so almost every
 # cell carries its own colour escape.  Rendering it once per scene and replaying
 # the stored bytes is what makes a tween affordable.
-_bg_key() { printf '%s|%s|%s|%s|%s' "$BG" "$COLS" "$ROWS" "$QSTEP" "$DDLC_ROOT"; }
+_bg_key() { printf '%s|%s|%s|%s' "$BG" "$COLS" "$ROWS" "$DDLC_ROOT"; }
 
 _bg_render() {
     local cache=$_plan.bg
@@ -206,7 +201,7 @@ _bg_render() {
     fi
     local bplan=$_plan.bgplan
     printf 'bg 1\n' > "$bplan"
-    LC_ALL=C awk -v PLAN="$bplan" -v TCOLS="$COLS" -v TROWS="$ROWS" -v QSTEP="$QSTEP" \
+    LC_ALL=C awk -v PLAN="$bplan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
         -f "$here/lib/render.awk" "$bplan" "$BG" > "$cache"
     printf '%s' "$key" > "$cache.key"
 }
@@ -272,7 +267,7 @@ draw() {
     if (( ${#files[@]} )); then
         local slines=""
         slines=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" -v NOBG=1 \
-            -v HASKEY=1 -v KEYFLOOD=1 -v KEYR=0 -v KEYG=0 -v KEYB=0 -v QSTEP="$QSTEP" \
+            -v HASKEY=1 -v KEYFLOOD=1 -v KEYR=0 -v KEYG=0 -v KEYB=0 \
             -f "$here/lib/render.awk" "$plan" "${files[@]}" | tr -d "\036\r\n")
         frame+=$slines
     fi

@@ -66,42 +66,11 @@ function sagr(kind, id, alpha,   r, g, b, key) {
 }
 
 # sagr() assumes the cell really needs a new escape.  These art files are
-# dithered, so a flat area is thirty shades a couple of levels apart and every
-# cell looks like a change.  Snapping each channel to a coarse step and mapping
-# that back to a palette id means neighbouring cells share an id, so the escape
-# is sent once for a run instead of once per cell.  It is applied at draw time
-# only: the source art is untouched, and QSTEP=1 gives the exact colours back.
-# rounding a channel up can land past 255; a terminal will not take that
-function clampb(v) {
-    if (v < 0) return 0
-    if (v > 255) return 255
-    return v
-}
-
-function qid(id,   key, v) {
-    if (QSTEP <= 1) return id
-    if (id == 0) return 0
-    if (id in QMAP) return QMAP[id]
-    # Quantised colours are *new* slots appended after the real palette, which is
-    # final by the time anything is drawn.  Reserving them in BEGIN was a bug:
-    # npal is still 0 while the art is being read, so the first quantised colour
-    # landed on slot 1 -- the key-colour black -- and every transparent pixel
-    # came back as that colour.
-    if (!qbase) qbase = NPAL
-    key = int(PR[id] / QSTEP + 0.5) "," int(PG[id] / QSTEP + 0.5) "," int(PB[id] / QSTEP + 0.5)
-    if (key in QBACK) { QMAP[id] = QBACK[key]; return QBACK[key] }
-    # qnext has to persist between calls.  Recomputing it from qbase each time
-    # made every new colour overwrite the same slot, so the whole cast drew in
-    # whichever colour happened to be written last.
-    v = ++qnext
-    PR[v] = clampb(int(PR[id] / QSTEP + 0.5) * QSTEP)
-    PG[v] = clampb(int(PG[id] / QSTEP + 0.5) * QSTEP)
-    PB[v] = clampb(int(PB[id] / QSTEP + 0.5) * QSTEP)
-    QBACK[key] = v
-    QMAP[id] = v
-    return v
-}
-
+# dithered, and that dither *is* the shading: quantising the colours to merge
+# escapes turns a mesh of near-identical cells into visible solid blocks, which
+# is worse than the bytes it saves (about 13 ms a frame here, at 100x44).
+# The escape runs are found instead by the per-cell comparison below, which is
+# exact and costs nothing in fidelity.
 function at(row, col) {
     if (row < 1) row = 1
     if (col < 1) col = 1
@@ -155,6 +124,16 @@ function parse(text, p,   n, k, s, h, q, m, i, L, cnt, y, x, g) {
     }
     if (x > W[p]) W[p] = x
     if (y > H[p]) H[p] = y
+}
+
+# Should this cell of f be painted at all?  A sprite's transparent area is not
+# always absent from the grid: these files are keyed by colour, so a hole is a
+# cell that *has* a glyph -- usually a space -- painted in the key colour.  Only
+# checking for a missing grid entry paints the whole rectangle around her.
+function isdrawable(sy, sx, f) {
+    if (!((sy, sx, f) in GL)) return 0
+    if (iskey(sy, sx, f)) return 0
+    return 1
 }
 
 # Is this palette slot the key colour?  0 means "no colour set", and these
@@ -214,8 +193,6 @@ BEGIN {
     TROWS = TROWS + 0
     HASKEY = HASKEY + 0
     NOBG = NOBG + 0
-    QSTEP = QSTEP + 0; if (QSTEP < 1) QSTEP = 1
-    qbase = 0; qnext = 0
     KEYFLOOD = KEYFLOOD + 0
     KEYR = KEYR + 0; KEYG = KEYG + 0; KEYB = KEYB + 0
     DY[0] = -1; DX[0] = 0; DY[1] = 1; DX[1] = 0
@@ -267,7 +244,7 @@ END {
                     if (TCOLS > 0 && x >= TCOLS) break
                     if (!((y, x, f) in GL)) { out = out " "; continue }
                     g = GL[y, x, f]
-                    fq = qid(GF[y, x, f]); bq = qid(GB[y, x, f])
+                    fq = GF[y, x, f]; bq = GB[y, x, f]
                     if (fq != cf) {
                         out = out sagr("f", fq, 1); cf = fq
                     }
@@ -322,7 +299,7 @@ END {
             while (x <= DW) {
                 rx = LX[L] + x - 1
                 if (rx > rmax) break
-                if (rx < 1 || !((sy, SX[x], f) in GL) || iskey(sy, SX[x], f)) { x++; continue }
+                if (rx < 1 || !isdrawable(sy, SX[x], f)) { x++; continue }
                 row = row at(ry, rx)
                 cf = 0; cb = 0
                 while (x <= DW) {
@@ -330,8 +307,8 @@ END {
                     if (rx > rmax) break
                     if (rx < 1) { x++; continue }
                     sx = SX[x]
-                    if (!((sy, sx, f) in GL) || iskey(sy, sx, f)) break
-                    fq = qid(GF[sy, sx, f]); bq = qid(GB[sy, sx, f])
+                    if (!isdrawable(sy, sx, f)) break
+                    fq = GF[sy, sx, f]; bq = GB[sy, sx, f]
                     if (fq != cf) {
                         row = row sagr("f", fq, a); cf = fq
                     }
