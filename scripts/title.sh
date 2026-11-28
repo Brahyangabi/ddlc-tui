@@ -52,25 +52,37 @@ if ((ROWS == 0)); then
     [[ $ROWS =~ ^[0-9]+$ ]] && ((ROWS > 0)) || ROWS=${LINES:-24}
 fi
 
-# ---- does the art fit? ------------------------------------------------------
-# The title art was drawn at the size it belongs at.  Shrinking it would ruin it
-# and cropping it would cut a doki in half, so it wants the whole window.  There
-# is nowhere to print an error once the screen has been taken over, so check
-# before touching anything.
+# ---- fit the art to the window ---------------------------------------------
+# The art was drawn at 197x55, but not everyone has a window that size, and a
+# title screen that refuses to draw is worse than a smaller one.  So it is drawn
+# as large as the window allows: 1:1 when there is room (the art is designed at
+# that size), otherwise scaled down to fit.  Nearest-neighbour scaling makes it
+# crunchy rather than blurry, which suits the look.
 ART_W=0 ART_H=0
-if [[ -r $TITLE_ART ]]; then
-    read -r _ _ _ _ ART_W ART_H <<< "$(LC_ALL=C awk -f "$here/lib/measure.awk" "$TITLE_ART")"
-fi
 if [[ ! -r $TITLE_ART ]]; then
     printf 'title.sh: no title art at %s\n' "$TITLE_ART" >&2
     exit 1
 fi
-if ((COLS < ART_W || ROWS < ART_H)); then
-    printf 'The title screen is %dx%d cells; this terminal is %dx%d.\n' \
-        "$ART_W" "$ART_H" "$COLS" "$ROWS" >&2
-    printf 'Make the window bigger and run it again.\n' >&2
-    exit 1
+read -r _ _ _ _ ART_W ART_H <<< "$(LC_ALL=C awk -f "$here/lib/measure.awk" "$TITLE_ART")"
+
+# never scale up: past 1:1 it only gets blocky, and there is no more detail
+ART_SCALE=1
+if (( ART_W > COLS || ART_H > ROWS )); then
+    ART_SCALE=$(awk -v aw="$ART_W" -v ah="$ART_H" -v c="$COLS" -v r="$ROWS" 'BEGIN{
+        w = c / aw; h = r / ah
+        s = (w < h) ? w : h
+        printf "%.6f", s
+    }')
 fi
+# how many cells the scaled art covers, for centring it
+DRAW_W=$(awk -v w="$ART_W" -v s="$ART_SCALE" 'BEGIN{printf "%d", w * s + 0.5}')
+DRAW_H=$(awk -v h="$ART_H" -v s="$ART_SCALE" 'BEGIN{printf "%d", h * s + 0.5}')
+# centred horizontally; a few rows up when there is slack, so the menu and the
+# art sit together rather than the art hugging the bottom
+ART_X=$(( (COLS - DRAW_W) / 2 + 1 ))
+(( ART_X < 1 )) && ART_X=1
+ART_Y=$(( (ROWS - DRAW_H) / 3 + 1 ))
+(( ART_Y < 1 )) && ART_Y=1
 
 # ---- helpers ----------------------------------------------------------------
 _blank() { local n=${1:-0} o=""; while ((n-- > 0)); do o+=" "; done; printf '%s' "$o"; }
@@ -224,7 +236,7 @@ _paint_art() {   # _paint_art [ALPHA]
     # A background layer, but drawn as a full-screen sprite: the sprite path
     # takes an alpha, which is what fades it in.  Position 1,1 and scale 1 at the
     # art's own size covers the screen exactly.
-    printf 'sp 1 title 1 1 1 %s\n' "$a" > "$plan"
+    printf 'sp 1 title %s %s %s %s\n' "$ART_X" "$ART_Y" "$ART_SCALE" "$a" > "$plan"
     LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
         -v HASKEY=0 -v KEYFLOOD=0 -f "$here/lib/render.awk" "$plan" "$TITLE_ART" |
         tr -d '\n'
