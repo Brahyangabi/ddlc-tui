@@ -3,20 +3,27 @@
 # filesystem.sh -- the game's own view of disk.
 #
 # DDLC's .chr files are not props: the game deletes them, and deleting one is
-# the story.  So they cannot live in the checkout: the repo is read-only in the
-# sense that matters -- `git checkout` brings back anything deleted -- and a
-# character file that comes back is not gone.
+# the story.  So the copy the game deletes cannot be the copy the project ships,
+# or there would be nothing to restore from -- and it cannot live somewhere the
+# player will not look, because the whole point of firstrun is that you *delete
+# it*, from a shell, yourself.
 #
-# filesystem/ in the repo is the *master copy*: pristine, versioned, the thing
-# you ship.  On first run those files are copied into a working directory that
-# belongs to the player, and everything the game does -- look, read, delete --
-# happens there.  Deleting sayori.chr removes it from the working copy only, so
-# restarting the game does not resurrect her, and `filesystem_reset` does.
+# Two directories, both inside filesystem/, one of them yours:
 #
-# The working copy is deliberately outside the repo:
+#   filesystem/characters/*.chr   the working copy: this is the game's
+#   filesystem/game/firstrun      "a run has started" -- delete this to start over
+#   filesystem/game/saves/        the 56 slots
 #
-#   file                     saved games
-#   filesystem/characters    the .chr files, as they are now
+#   filesystem/.master/characters/*.chr
+#                                 the pristine copies.  Nothing in normal play
+#                                 writes here; restore and reset read from it.
+#
+# An earlier version kept the working copy in ~/.local/share/ddlc-tui so that
+# `git checkout` could not bring a deleted .chr back.  That was the wrong trade:
+# state you cannot find is state you cannot delete, and the saves were invisible
+# for exactly that reason.  The working copy is now in the checkout and ignored
+# by git (see .gitignore), so a delete really deletes and a save is a file you
+# can `ls`.
 #
 # DDLC_FS_DIR overrides it.  If nothing can be created, the module says so and
 # reports every file as missing rather than failing the run: a scene must not
@@ -27,11 +34,40 @@
 [[ -n ${_DDLC_FS_SOURCED:-} ]] && return 0
 _DDLC_FS_SOURCED=1
 
-# the pristine copies, and the player's own
-_DDLC_FS_MASTER=${DDLC_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)}/filesystem
-DDLC_FS_DIR=${DDLC_FS_DIR:-${XDG_DATA_HOME:-${HOME:-}/.local/share}/ddlc-tui}
+_DDLC_ROOT=${DDLC_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)}
+
+# The working copy: the files there are the game's, and the player may delete
+# them.  Defaults to <repo>/filesystem.
+DDLC_FS_DIR=${DDLC_FS_DIR:-$_DDLC_ROOT/filesystem}
+
+# The pristine copies, which a delete never touches.  A test that points
+# DDLC_FS_DIR at a scratch directory still restores from the real originals.
+_DDLC_FS_MASTER=${DDLC_FS_MASTER:-$_DDLC_ROOT/filesystem/.master}
+
+# where the working copy lived before this moved into the repo
+_DDLC_FS_OLD_DIR=${XDG_DATA_HOME:-${HOME:-}/.local/share}/ddlc-tui
 
 _fs_char_dir() { printf '%s/characters\n' "$DDLC_FS_DIR"; }
+
+# A playthrough from before the working copy moved has its .chr files and its
+# saves in ~/.local/share/ddlc-tui.  Bring them across once, and only into a
+# place that has nothing of its own yet, so this can never overwrite a newer
+# playthrough with an older one.
+_ddlc_fs_migrate() {
+    local old=$_DDLC_FS_OLD_DIR f
+    [[ -n $old && $old != "$DDLC_FS_DIR" ]] || return 0
+    [[ -d $old ]] || return 0
+    for f in "$old/characters"/*.chr; do
+        [[ -e $f ]] || continue
+        [[ -e $DDLC_FS_DIR/characters/${f##*/} ]] && continue
+        [[ -d $DDLC_FS_DIR/characters ]] || mkdir -p -- "$DDLC_FS_DIR/characters" 2>/dev/null
+        cp -- "$f" "$DDLC_FS_DIR/characters/${f##*/}" 2>/dev/null
+    done
+    if [[ -d $old/game && ! -d $DDLC_FS_DIR/game ]]; then
+        cp -R -- "$old/game" "$DDLC_FS_DIR/game" 2>/dev/null
+    fi
+    return 0
+}
 
 # The working copy, made on demand.  A new copy is copied from the master, so a
 # file deleted in a previous run stays deleted; only `filesystem_reset` brings
@@ -137,7 +173,18 @@ filesystem_restore() {
 
 # filesystem_reset -- throw the working copy away and start from the master
 # again.  The escape hatch after a scene has deleted something on purpose.
+#
+# Only characters/ is thrown away.  This used to `rm -rf` the whole player
+# directory, when that directory was nothing but the .chr files; now it also
+# holds the saves and the master copies, and a reset that took your save files
+# with it would be a trap.
 filesystem_reset() {
-    rm -rf -- "$DDLC_FS_DIR" 2>/dev/null
+    rm -rf -- "$(_fs_char_dir)" 2>/dev/null
     _ddlc_fs_init
 }
+
+# Migrate when the module is loaded, not when the working copy is first touched:
+# `firstrun_exists` is a plain file test in saves.sh and never calls into this
+# file, so a migration that only ran on the first `filesystem_*` call would
+# leave an old player with saves in one place and no firstrun in the other.
+_ddlc_fs_migrate

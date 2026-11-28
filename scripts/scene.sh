@@ -394,6 +394,16 @@ draw() {
         else
             frame+=$(tr -d "\036\r\n" < "$_plan.bg")
         fi
+    else
+        # No background: the stage is the terminal's own blank screen, and a
+        # frame that paints *only* the characters never erases the last one.
+        # Each move a character makes would leave the cells she was drawn in
+        # behind her -- a trail of after-images that only stops at the edge of
+        # the screen, because nothing ever repaints the rest of the row.
+        #
+        # So an empty stage is painted too: every row cleared to blank, in the
+        # same one-write frame as everything else.
+        frame+=$(_clear_stage)
     fi
     # The plate rows are repainted with the stage *before* the cast is drawn, not
     # after.  They are two rows of background that the characters stand in front
@@ -412,6 +422,17 @@ draw() {
     # repaints every row of itself, so anything drawn before it is wiped.
     frame+=$(_buttons_frame)
     printf '%s' "$frame"
+}
+
+# A blank stage, as a frame: every row cleared, each with its own cursor move.
+# Used when a scene has no background at all, so that the characters are not the
+# only thing being painted over whatever was on screen before.
+_clear_stage() {
+    local row out=""
+    for (( row = 1; row <= ROWS; row++ )); do
+        out+=$'\e'"[${row};1H"$'\e[0m'$'\e[K'
+    done
+    printf '%s' "$out"
 }
 
 # Cross-fade the stage into a new background.  The old art is rendered as it is;

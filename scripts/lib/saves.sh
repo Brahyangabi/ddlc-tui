@@ -34,10 +34,18 @@ _DDLC_SAVES_SOURCED=1
 
 SAVE_SLOTS=56
 
-# the player's working copy: filesystem.sh owns characters/, the game's own
-# bookkeeping lives beside it.  Same override, so a test can point one variable
-# at a scratch directory and get a whole clean player.
-_ddlc_game_dir() { printf '%s/game\n' "${DDLC_FS_DIR:-${XDG_DATA_HOME:-${HOME:-}/.local/share}/ddlc-tui}"; }
+# the player's files: filesystem.sh owns characters/, the game's own bookkeeping
+# lives beside it.  Same override, so a test can point one variable at a scratch
+# directory and get a whole clean player.  Resolves through filesystem.sh so the
+# two modules can never disagree about where the player's directory is.
+_ddlc_game_dir() {
+    local base=${DDLC_FS_DIR:-}
+    if [[ -z $base ]] && declare -F _fs_char_dir >/dev/null; then
+        base=${DDLC_FS_DIR:-$(dirname -- "$(_fs_char_dir)")}
+    fi
+    [[ -n $base ]] || base=${DDLC_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)}/filesystem
+    printf '%s/game\n' "$base"
+}
 _ddlc_saves_dir() { printf '%s/saves\n' "$(_ddlc_game_dir)"; }
 
 firstrun_path() { printf '%s/firstrun\n' "$(_ddlc_game_dir)"; }
