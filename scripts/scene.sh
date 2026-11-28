@@ -82,7 +82,8 @@ scene.sh vocabulary -- a scene file is one directive per line
                           she has dialogue while she is there.
   exit CHAR [SIDE]        slide out; defaults to the edge she came in by
   move CHAR POS           slide to POS (same values as place)
-  say CHAR: TEXT          dialogue -- waits for space/enter before moving on
+  say CHAR: TEXT          dialogue -- she grows to full size, everyone else
+                          settles to idle; waits for space/enter
   text TEXT               narration -- also waits
   pause MS                wait
   clear                   empty the screen (characters leave)
@@ -120,6 +121,11 @@ declare -A BASE_SCALE=() ENTER_SIDE=() ENTER_POS=()
 declare -A S_POS=() S_ALPHA=() S_SCALE=()
 declare -A T_POS=() T_ALPHA=() T_SCALE=()
 SEAT=0            # bumped on every cast, so drawing order is stable
+# DDLC shrinks whoever is not talking: she keeps her idle size, and steps forward
+# a little when she has the floor.  A_SCALE is 1 for the one speaking and
+# SPEAK_IDLE for the rest.
+SPEAK_IDLE=0.94
+WHO_SPEAKS=""     # the character holding the floor, or "" for narration
 # the dialogue currently showing.  Kept as state, not just printed once, because
 # every animation redraws the scene and must paint the box back over the top.
 D_WHO="" D_TEXT="" D_SHOWN=0
@@ -202,10 +208,13 @@ draw() {
             'BEGIN{ printf "%d", p * c - pad }')
 
         # ...and she stands on the floor by the bottom of her ink, not the
-        # bottom of the file
+        # bottom of the file.  This has to use the *animated* scale $sc, not her
+        # base scale: with the base scale she rises off the floor as she grows.
         ink_b=$(awk -v b="${INK_B[$key]}" -v s="$sc" -v fh="${FILE_H[$key]}" \
                 'BEGIN{ printf "%d", (fh - b) * s + 0.5 }')
-        y=$(( ROWS - $(sprite_file_height "$key" "$key") + ink_b ))
+        local fh_s
+        fh_s=$(awk -v h="${FILE_H[$key]}" -v s="$sc" 'BEGIN{ printf "%d", h * s + 0.5 }')
+        y=$(( ROWS - fh_s + ink_b ))
 
         files+=("$key")
         printf 'sp %d %s %s %s %s %s\n' "${#files[@]}" "$name" "$x" "$y" \
@@ -338,7 +347,8 @@ v_cast() {
         pos=${xs[i]}
         T_POS[$name]=$pos
         T_ALPHA[$name]=1
-        T_SCALE[$name]=1
+        # she arrives at her idle size; show_line takes her to 1 if she speaks
+        T_SCALE[$name]=$SPEAK_IDLE
         if ! on_screen "$name"; then
             S_ALPHA[$name]=0
             S_POS[$name]=$pos
@@ -402,7 +412,7 @@ v_appear() {
     snapshot
     [[ -n $pos ]] && { T_POS[$name]=$(ddlc_named_position "$pos" 2>/dev/null || printf '%s\n' "$pos"); }
     T_ALPHA[$name]=1
-    T_SCALE[$name]=1
+    T_SCALE[$name]=$SPEAK_IDLE
     S_ALPHA[$name]=0; S_SCALE[$name]=0.94
     if [[ -z ${A_POS[$name]:-} ]]; then
         A_POS[$name]=${T_POS[$name]:-0.5}
@@ -557,12 +567,12 @@ v_enter() {
     w=$(sprite_width "$REPLY" "$REPLY")
     # she starts off screen; where she stops depends on who is already there
     A_POS[$name]=$(_edge_pos "$side" "$name")
-    A_ALPHA[$name]=1; A_SCALE[$name]=1
-    S_ALPHA[$name]=1; S_SCALE[$name]=1
+    A_ALPHA[$name]=1; A_SCALE[$name]=$SPEAK_IDLE
+    S_ALPHA[$name]=1; S_SCALE[$name]=$SPEAK_IDLE
     S_POS[$name]=${A_POS[$name]}
     settle=$(_settle_pos "$name" "$pos" "$side" "$w")
     T_POS[$name]=$settle
-    T_ALPHA[$name]=1; T_SCALE[$name]=1
+    T_ALPHA[$name]=1; T_SCALE[$name]=$SPEAK_IDLE
     ENTER_SIDE[$name]=$side
     ENTER_POS[$name]=$settle
     tween "$MOVE_MS"
@@ -647,11 +657,37 @@ _wait_key() {
     done
     STTY_SAVED=$save
     _tty_restore
+    return 0          # must not leak a status: the caller runs under set -e
+}
+
+# _speaker NAME -- resize the cast for who is talking: she steps up to full size,
+# everyone else settles back to idle.  Same animation machinery as everything
+# else, so the change is a short slide, not a jump.
+_speaker() {
+    local who=${1-} name changed=0
+    # "sayori/3a" and "sayori" are the same character
+    [[ -n $who ]] && who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
+    [[ -n $who ]] && ! on_screen "$who" && who=""
+    [[ $who == "$WHO_SPEAKS" ]] && return 0
+    WHO_SPEAKS=$who
+    snapshot
+    for name in "${!A_VAR[@]}"; do
+        [[ ${T_ALPHA[$name]:-0} == 0 ]] && continue
+        if [[ -n $who && $name == "$who" ]]; then
+            T_SCALE[$name]=1
+        else
+            T_SCALE[$name]=$SPEAK_IDLE
+        fi
+        [[ ${T_SCALE[$name]} != "${A_SCALE[$name]}" ]] && changed=1
+    done
+    (( changed )) && tween "$APPEAR_MS"
+    return 0
 }
 
 # show_line NAME TEXT -- put a line up and wait for the reader, DDLC style: the
 # script does not advance until space or enter.
 show_line() {
+    _speaker "$1"
     draw_dialogue "$1" "$2"
     _wait_key
 }
@@ -696,7 +732,7 @@ v_allhide() { clear_cast; }
 # underneath -- it sits low, the way DDLC's does.
 DIALOG_H=8        # body rows, not counting the two rules
 DIALOG_MARGIN=10  # background columns kept clear either side
-DIALOG_BOTTOM=2   # background rows kept clear underneath: near the floor
+DIALOG_BOTTOM=1   # background rows kept clear underneath: right on the floor
 BOX_PINK=$'\e[38;2;255;106;193m'
 BOX_WHITE=$'\e[38;2;245;245;245m'
 BOX_BLACK=$'\e[48;2;0;0;0m'

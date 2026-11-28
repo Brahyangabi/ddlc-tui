@@ -68,7 +68,7 @@ left/right, three left/centre/right, four spread.
 Dialogue is drawn by the runtime, not by an `.ans` sprite: a box in a terminal
 should look like the terminal.  It is DDLC's shape, built out of cells and rules
 -- a wide black panel with a pink outline, floating about ten columns in from
-each side and sitting low, two rows off the floor, with a smaller white-outlined
+each side and sitting low, one row off the floor, with a smaller white-outlined
 name plate above it butted onto its top-left corner.
 
 ```
@@ -90,6 +90,11 @@ the terminal is too short to fit a row above the box.
 Long lines wrap on words inside the box and are clipped to its fixed height, so
 the scene behind it is never resized.  `--no-wait` turns off the key gate, and
 piped output skips it automatically so frames can be captured.
+
+Whoever is talking steps up to full size and everyone else settles back to 0.94,
+the way DDLC shrinks the characters who are not speaking.  Their feet stay on the
+floor while they resize -- the sprite is anchored by its lowest drawn row, not by
+its file's bounding box.
 
 Scripts stop at every line: `say`/`text` draw the box and wait for **space** or
 **enter** before the next directive.  Other keys are ignored, so a stray press
