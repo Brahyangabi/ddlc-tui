@@ -69,16 +69,23 @@ Dialogue is drawn by the runtime, not by an `.ans` sprite: a box in a terminal
 should look like the terminal.  It is DDLC's shape, built out of cells and rules
 -- a wide black panel with a pink outline, floating about ten columns in from
 each side and six rows off the floor, with a smaller white-outlined name plate
-riding its top-left corner.  The plate has no bottom rule; it opens into the box.
+sitting above it and butted onto its top-left corner.
 
 ```
-+--------------------------------+
-+-----------+                   |
-| natsuki   |  What's your        |
-+-----------+  problem?!          |
-|                                |
-+--------------------------------+
++---------+
+| natsuki |
++---------+-------------------------+
+|                                   |
+|  What's your problem?!            |
+|                                   |
+|                                   |
++-----------------------------------+
 ```
+
+Every row of the frame is the same width, which matters more than it sounds:
+a row one cell short is invisible on the left and glaring on the right, because
+the side walls stop lining up.  The plate is dropped rather than overlapped when
+the terminal is too short to fit a row above the box.
 
 Long lines wrap on words inside the box and are clipped to its fixed height, so
 the scene behind it is never resized.  `--no-wait` turns off the key gate, and

@@ -680,19 +680,20 @@ v_allhide() { clear_cast; }
 
 # ---- dialogue box ----------------------------------------------------------
 # A drawn rectangle, not a sprite: a dialogue box in a terminal should look like
-# the terminal, so this is rules and cells written into the frame, in DDLC's
-# shape -- a wide black panel with a pink outline, and a smaller name plate
-# riding its top-left corner with a white outline that is open at the bottom.
+# the terminal, so this is rules and cells written into the frame.
 #
-#     +---------------------------------+
-#     +---------+                       |
-#     | Natsuki |  What's your problem?!|
-#     +---------+                       |
-#     |                                 |
-#     +---------------------------------+
+#     +---------+
+#     | Natsuki |
+#     +---------+--------------------------------+
+#     |                                        |
+#     |  What's your problem?!                 |
+#     |                                        |
+#     |                                        |
+#     +----------------------------------------+
 #
-# ~10 columns of background either side, ~6 rows underneath: the box floats.
-DIALOG_H=6        # body rows, not counting the two rules
+# The name plate sits *above* the box, butted onto its top-left corner, and the
+# box keeps ~10 columns of background either side and ~6 rows below it.
+DIALOG_H=8        # body rows, not counting the two rules
 DIALOG_MARGIN=10  # background columns kept clear either side
 DIALOG_BOTTOM=6   # background rows kept clear underneath
 BOX_PINK=$'\e[38;2;255;106;193m'
@@ -700,6 +701,8 @@ BOX_WHITE=$'\e[38;2;245;245;245m'
 BOX_BLACK=$'\e[48;2;0;0;0m'
 
 _blank() { local n=${1:-0} out=""; while ((n-- > 0)); do out+=" "; done; printf '%s' "$out"; }
+_dash() { local seg; seg=$(_blank "${1:-0}"); printf '%s' "${seg// /-}"; }
+
 # cells, not bytes: a scene may use non-ASCII in a name or a line
 _cells() {
     local n=0 ch
@@ -709,7 +712,7 @@ _cells() {
 
 # _cut STR N MODE -> the first N cells (MODE=head) or everything after them
 _cut() {
-    local str=$1 want=$2 mode=${3:-head} n=0 ch out="" 
+    local str=$1 want=$2 mode=${3:-head} n=0 ch out=""
     while IFS= read -r -n1 ch; do
         [[ -z $ch ]] && continue
         if (( n < want )); then
@@ -722,23 +725,27 @@ _cut() {
     printf '%s' "$out"
 }
 
-# _box_geom PLATE_W -> the geometry every other function reads
+# _box_geom PLATE_W -> the geometry everything else reads
 #   BOX_L BOX_R BOX_T BOX_B   the frame, inclusive
-#   BODY_L BODY_R BODY_W      the inside, inclusive
-#   BODY_H                    rows of inside
+#   BOX_W                     its width in cells; *every* row is this wide
+#   BODY_L BODY_R BODY_W      the inside
+#   BODY_H                    inside rows
 #   PLATE_W                   plate inner width, clamped to what fits
+#   PLATE_T                   the plate's row, one above the frame
 _box_geom() {
     local pw=${1:-0} room
     BODY_L=$DIALOG_MARGIN
     BODY_R=$(( COLS - DIALOG_MARGIN ))
-    # too narrow for the margins: fall back to a box that fills the width
     (( BODY_R - BODY_L + 1 >= 20 )) || { BODY_L=1; BODY_R=$COLS; }
     (( BODY_R >= COLS )) && BODY_R=$(( COLS - 1 ))
     BOX_L=$(( BODY_L - 1 ))
     BOX_R=$(( BODY_R + 1 ))
+    BOX_W=$(( BOX_R - BOX_L + 1 ))
     BODY_W=$(( BODY_R - BODY_L + 1 ))
 
+    # the plate costs a row above the frame, so count it in what fits
     room=$(( ROWS - DIALOG_BOTTOM - 2 ))
+    (( pw > 0 )) && room=$(( room - 1 ))
     BODY_H=$DIALOG_H
     (( room < BODY_H )) && BODY_H=$room
     (( BODY_H < 1 )) && BODY_H=1
@@ -746,6 +753,7 @@ _box_geom() {
     (( BOX_T < 1 )) && BOX_T=1
     BOX_B=$(( BOX_T + BODY_H + 1 ))
 
+    PLATE_T=$(( BOX_T - 1 ))
     PLATE_W=$pw
     (( PLATE_W > BODY_W - 2 )) && PLATE_W=$(( BODY_W - 2 ))
 }
@@ -761,18 +769,15 @@ draw_dialogue() {
     local plate=0
     (( ${#D_WHO} > 0 )) && plate=$(( $(_cells "$D_WHO") + 2 ))
     _box_geom "$plate"
+    # no room for a plate above the frame (a very short terminal): drop it
+    # rather than push the name into the box or off the screen
+    (( plate > 0 && PLATE_T < 1 )) && { plate=0; PLATE_W=0; }
 
-    # Body text, wrapped to the inside width.  The plate owns the top-left, so
-    # when there is a name the text starts under it; narration starts at the top.
-    local text_row=1
-    (( plate > 0 )) && text_row=3
-    local room=$(( BODY_H - text_row + 1 ))
-    (( room < 1 )) && room=1
     local wrapw=$(( BODY_W - 4 ))
     (( wrapw < 1 )) && wrapw=1
 
-    # wrap on words, not characters.  A word too long for the box on its own is
-    # broken, because the alternative is it running through the outline.
+    # wrap on words; a word longer than the box is broken, because the
+    # alternative is it running through the outline
     local -a words=() lines=() long=()
     local plain=${D_TEXT//$'\t'/ }
     read -r -a words <<< "$plain" || true
@@ -790,57 +795,50 @@ draw_dialogue() {
         else
             lines+=("$cur"); cur=$w
         fi
-        # a broken word leaves its tail to start the next line
         if (( ${#long[@]} > 0 )); then
             lines+=("${long[@]}"); long=()
             [[ -n $cur ]] && { lines+=("$cur"); cur=""; }
         fi
     done
     [[ -n $cur ]] && lines+=("$cur")
-    # only the rows that exist: the box is a fixed height, so a long speech is
-    # clipped rather than allowed to grow the frame
+    # the box is a fixed height: a long speech is clipped, never grown
+    local room=$(( BODY_H - 1 ))       # text starts on the second inside row
+    (( room < 1 )) && room=1
     if (( ${#lines[@]} > room )); then
         lines=("${lines[@]:0:room}")
         lines[$((room - 1))]+="..."
     fi
 
-    # The plate rides the box's top rule, the way DDLC's name tag does: a white
-    # rule across the top of the name, white sides either side of it, and no rule
-    # underneath -- it opens into the box rather than boxing the name in.
-    local row i out="" seg fill
-    local pt=$(( PLATE_W + 2 ))          # plate's footprint on a row
-    local dash
+    local out="" row i seg line
+
+    # the plate, on its own row above the box
+    if (( plate > 0 )); then
+        out+=$'\e'"[${PLATE_T};${BOX_L}H"$BOX_BLACK
+        out+=$BOX_WHITE"+"$(_dash "$PLATE_W")"+"
+        out+=$BOX_BLACK$(_blank $(( BOX_W - PLATE_W - 2 )))
+    fi
+
+    # Every row is exactly BOX_W cells.  Getting this wrong is invisible on the
+    # left and glaring on the right: the rules stop short and the right wall
+    # looks like it drifts outwards.
     for (( row = BOX_T; row <= BOX_B; row++ )); do
         out+=$'\e'"[${row};${BOX_L}H"$BOX_BLACK$BOX_PINK
         if (( row == BOX_T || row == BOX_B )); then
-            if (( row == BOX_T && plate > 0 && pt < BODY_W - 2 )); then
-                dash=$(_blank "$PLATE_W"); dash=${dash// /-}
-                fill=$(_blank $(( BODY_W - 2 - pt ))); fill=${fill// /-}
-                out+="+"$BOX_WHITE"+"$dash"+"
-                out+=$BOX_PINK$fill"+"
-            else
-                out+="+"
-                seg=$(_blank $(( BODY_W - 2 )))
-                out+=${seg// /-}
-                out+="+"
-            fi
+            out+="+$(_dash $(( BOX_W - 2 )))+"
         else
-            out+="|"
-            i=$(( row - BOX_T ))          # 1..BODY_H, inside the box
-            if (( plate > 0 && i == 1 && pt < BODY_W - 2 )); then
-                out+=$BOX_WHITE"| "$D_WHO
-                out+=$(_blank $(( PLATE_W - $(_cells "$D_WHO") - 1 )))
-                out+=" |"
-                out+=$BOX_PINK$(_blank $(( BODY_W - 2 - pt )))
-            elif (( i >= text_row && i - text_row < ${#lines[@]} )); then
-                line=${lines[$(( i - text_row ))]}
-                out+=$BOX_WHITE"  "$line
+            i=$(( row - BOX_T ))       # 1..BODY_H
+            if (( i == 1 )); then
+                # a blank row under the rule gives the text some air
+                out+="|$(_blank "$BODY_W")|"
+            elif (( i - 1 <= ${#lines[@]} )); then
+                line=${lines[$(( i - 2 ))]}
                 seg=$(( $(_cells "$line") + 2 ))
+                out+="|  "$BOX_WHITE"$line$BOX_PINK"
                 (( seg < BODY_W )) && out+=$(_blank $(( BODY_W - seg )))
+                out+="|"
             else
-                out+=$(_blank "$BODY_W")
+                out+="|$(_blank "$BODY_W")|"
             fi
-            out+=$BOX_PINK"|"
         fi
     done
     printf '%s' "$out"
