@@ -30,8 +30,10 @@ text But if she's going to chase after me like this, I almost feel better off ru
 text However, I just sigh and idle in front of the crosswalk and let Sayori catch up to me.
 
 unveil sayori
+sayori pose ori15
 unhide sayori
 
+sayori pose ori15
 sayori pose ori16: Haaahhh...haaahhh...
 sayori: I overslept again!
 sayori: But I caught you this time!
@@ -53,6 +55,7 @@ text We cross the street together and make our way to school.
 
 text As we draw near, the streets become increasingly speckled with other students making their daily commute.
 
+sayori pose sayy39
 cast sayori
 
 sayori pose sayy39: By the way, <mc>...
