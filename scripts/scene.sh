@@ -329,6 +329,11 @@ draw() {
         # go too: a written newline scrolls the screen (see appear.sh)
         frame+=$(tr -d "\036\r\n" < "$_plan.bg")
     fi
+    # The plate rows are repainted with the stage *before* the cast is drawn, not
+    # after.  They are two rows of background that the characters stand in front
+    # of, so anything painted there has to go down first and be covered by the
+    # sprite: doing it afterwards cuts the doki off at the knees.
+    frame+=$(_plate_clear_bg)
     if (( ${#files[@]} )); then
         local slines=""
         slines=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" -v NOBG=1 \
@@ -994,6 +999,19 @@ show_line() {
     # A pose change still has to reach the screen when nobody resized, because
     # _speaker only redraws if a scale actually changed.
     (( posed )) && (( ! SPOKE_DREW )) && draw
+    # The plate has to be right *before* the text starts typing, or the last
+    # speaker's name sits over the animation until the finished frame is
+    # painted.  The typewriter only rewrites the rows inside the box, so a
+    # change of plate needs a real frame: the new name over an empty box, which
+    # the typing then fills in.  Only paid when the plate actually changes.
+    local want_plate; want_plate=$(_real_name "${1-}")
+    if [[ $want_plate != ${LAST_PLATE_NAME:-} ]]; then
+        local -a keep=("${DLG_OVERRIDE[@]}")
+        D_WHO=${1-}; D_TEXT=${2-}; D_SHOWN=1
+        DLG_OVERRIDE=("")
+        draw
+        DLG_OVERRIDE=("${keep[@]}")
+    fi
     _typewriter "$1" "$2"
     draw_dialogue "$1" "$2"
     _wait_key
@@ -1016,12 +1034,6 @@ TYPE_MS=${DDLC_TYPE_MS:-12}      # per character; 0 turns the animation off
 # types.  Row BOX_T+1 is the air row; text starts on BOX_T+2.
 _dlg_text_rows() {
     local row i line seg out="" n=${#DLG_OVERRIDE[@]}
-    # The plate belongs to this line, so it has to change before the text starts
-    # typing -- otherwise the previous speaker's name sits over the animation and
-    # only disappears when the finished frame is repainted.
-    if (( DLG_NO_PLATE )); then
-        out+=$(_plate_clear_bg)        # background, not blank: no black line
-    fi
     for (( row = BOX_T + 1; row < BOX_B; row++ )); do
         i=$(( row - BOX_T ))                     # 1..BODY_H-1
         out+=$'\e'"[${row};${BOX_L}H"$BOX_BLACK$BOX_PINK"|"
@@ -1055,6 +1067,7 @@ _typewriter() {
     # the plate row is "| " + name + " |", which is name+4 wide.  The rule above
     # it has to be the same width: "+" + dashes + "+".
     (( ${#shown_name} > 0 )) && plate=$(( $(_cells "$shown_name") + 4 ))
+    LAST_PLATE_NAME=$shown_name      # what the next line has to compare against
     _box_geom "$plate"
     _dlg_wrap
     DLG_NO_PLATE=$(( plate == 0 ))      # so the typing clears a stale plate
@@ -1280,7 +1293,11 @@ draw_dialogue() {
 # Printed to stdout; the caller appends it to its frame.
 _plate_clear_bg() {
     local row
-    (( PLATE_T >= 1 && BOX_T > PLATE_T )) || return 0
+    # draw() calls this before anything has needed the box, so the geometry may
+    # not have been computed yet -- with `set -u` that is not a missing plate,
+    # it is an error printed onto the art.  Work it out instead of assuming.
+    [[ -n ${PLATE_T:-} && -n ${BOX_T:-} ]] || _box_geom "${PLATE_W:-0}"
+    (( ${PLATE_T:-0} >= 1 && ${BOX_T:-0} > ${PLATE_T:-0} )) || return 0
     # The cache holds one line per terminal row, each opening with its own
     # cursor move.  Re-emitting a row means re-emitting its line *minus* the
     # background's trailing "ESC (SO) newline" (the renderer's "stop scrolling"
@@ -1373,18 +1390,14 @@ _dialogue_frame() {
     # the plate row is "| " + name + " |", which is name+4 wide.  The rule above
     # it has to be the same width: "+" + dashes + "+".
     (( ${#shown_name} > 0 )) && plate=$(( $(_cells "$shown_name") + 4 ))
+    LAST_PLATE_NAME=$shown_name      # what the next line has to compare against
     _box_geom "$plate"
     # no room for a plate above the frame (a very short terminal): drop it
     # rather than push the name into the box or off the screen
     (( plate > 0 && PLATE_T < 1 )) && { plate=0; PLATE_W=0; }
-    # Repaint the *background* across the plate rows before anything is drawn on
-    # them -- whether or not this line has a name.  Erasing to end of line is
-    # what caused both ends of the trouble: with no name it left two blank rows
-    # right through the art (reads as black lines), and with a name it left a
-    # blank stretch to the right of the plate (reads as a black rectangle).  The
-    # background cache is already on disk, so this is two cursor moves and a
-    # copy, and the plate then sits on the art instead of on a hole.
-    _plate_clear_bg
+    # The plate rows are already repainted with the stage by draw(), before the
+    # cast goes down -- see the note there.  All that is left here is the plate
+    # itself; repainting the rows at this point would paint over the characters.
 
     local -a lines=()
     if (( ${#DLG_OVERRIDE[@]} > 0 )); then
