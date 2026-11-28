@@ -231,7 +231,13 @@ the scene behind it is never resized.  `--no-wait` turns off the key gate, and
 piped output skips it automatically so frames can be captured.
 
 Whoever is talking steps up to full size and everyone else settles back to 0.94,
-the way DDLC shrinks the characters who are not speaking.  Their feet stay on the
+the way DDLC shrinks the characters who are not speaking.  Nothing has the
+floor on an `mc:` line or on `text`, so the last girl to speak keeps her full
+size -- she only shrinks when a *different* girl talks.
+
+The name plate is the speaker's alone.  Narration has no name, so the plate is
+cleared for the line; the two rows it occupies are still reserved, because a box
+that grows, shrinks and moves its own rules between lines is worse than a gap.  Their feet stay on the
 floor while they resize -- the sprite is anchored by its lowest drawn row, not by
 its file's bounding box.
 
@@ -253,8 +259,8 @@ Lines are typed out a character at a time.  Only the rows inside the box are
 rewritten while it types: the frame, the plate and the stage underneath do not
 change, so this is one small write per character rather than a full repaint, and
 it does not reintroduce the flicker the box used to have.  Pressing a key
-finishes the line immediately *and* advances it, which is how the game behaves;
-a second press is not needed.  `DDLC_TYPE_MS` sets the per-character delay
+while a line is typing finishes it and stops there; the next press advances, the
+way the game behaves.  `DDLC_TYPE_MS` sets the per-character delay
 (default 12ms, `0` disables it), and the animation is skipped entirely when the
 output is piped or the terminal is not interactive, which is what keeps the
 renderer testable.

@@ -146,6 +146,13 @@ BG=""
 declare -A A_VAR=() A_POS=() A_ALPHA=() A_SCALE=()
 # characters taken off stage by `hide`: still able to talk, not drawn
 declare -A HIDDEN=()
+# a pose asked for while she was off stage, applied when she walks on
+declare -A PENDING_POSE=()
+# the pose from a "<char> pose X: line" directive, consumed by the next show_line
+SAY_POSE="" SAY_POSE_NEXT=""
+# set by _speaker when it repainted, so show_line knows whether a pose change
+# still needs one
+SPOKE_DREW=0
 # art is not all drawn at the same size (sayori is 125 cells wide, natsuki 75),
 # so a character can have a base scale that applies to every appearance.  Keyed
 # by character name; a missing key means 1.
@@ -444,6 +451,9 @@ v_cast() {
             A_SCALE[$name]=0.94
         fi
         A_VAR[$name]=${var[$name]}
+        # a pose set while she was off stage wins over the default
+        [[ -n ${PENDING_POSE[$name]:-} ]] && A_VAR[$name]=${PENDING_POSE[$name]}
+        unset 'PENDING_POSE[$name]'
         unset 'HIDDEN[$name]'
         i=$((i + 1))
     done
@@ -716,7 +726,10 @@ v_say() {
     local who=${rest%%:*} text=${rest#*:}
     text=${text# }
     text=$(_expand_names "$text")
+    SAY_POSE=${SAY_POSE_NEXT:-}
+    SAY_POSE_NEXT=""
     show_line "$who" "$text"
+    SAY_POSE=""
 }
 
 v_text() { show_line "" "$(_expand_names "$*")"; }
@@ -745,16 +758,15 @@ _wait_key() {
     (( WAIT )) || return 0
     _tty_raw || return 0
     local k save=$STTY_SAVED
-    # a key pressed to finish the typing also counts as the advance key
+    # A key pressed to finish the typing is consumed there, not here: the reader
+    # already saw it, so it must not also count as "advance".  q/escape is the
+    # exception -- that still means leave.
     if [[ -n ${TYPE_KEY:-} ]]; then
         k=$TYPE_KEY
         TYPE_KEY=""
         case $k in
             q|Q|$'\e') _tty_restore; exit 0 ;;
         esac
-        STTY_SAVED=$save
-        _tty_restore
-        return 0
     fi
     while :; do
         if ! IFS= read -r -s -n1 k < /dev/tty; then break; fi
@@ -862,9 +874,13 @@ _speaker() {
     local who=${1-} name changed=0
     # the player is never on screen, so `mc:` just means "nobody has the floor"
     case ${who,,} in mc|me|player) who="" ;; esac
+    # Nobody has the floor: the protagonist is not on screen, and narration has
+    # no speaker at all.  Whoever spoke last keeps her full size -- DDLC does not
+    # reset the cast to idle on an MC line, only when another girl takes over.
+    [[ -z $who ]] && return 0
     # "sayori/3a" and "sayori" are the same character
-    [[ -n $who ]] && who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
-    [[ -n $who ]] && ! on_screen "$who" && who=""
+    who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
+    ! on_screen "$who" && return 0
     [[ $who == "$WHO_SPEAKS" ]] && return 0
     WHO_SPEAKS=$who
     snapshot
@@ -877,7 +893,10 @@ _speaker() {
         fi
         [[ ${T_SCALE[$name]} != "${A_SCALE[$name]}" ]] && changed=1
     done
-    (( changed )) && tween "$APPEAR_MS"
+    if (( changed )); then
+        tween "$APPEAR_MS"
+        SPOKE_DREW=1
+    fi
     return 0
 }
 
@@ -895,12 +914,36 @@ _quote_speech() {
     printf '%s' "\"$text\""
 }
 
+# A character can come with a pose and a line (`sayori pose ori16: ...`).  The
+# pose has to be in place *before* anything is drawn for that line, or she shows
+# up in the old art for a frame.  This only records the change; the caller
+# repaints.  Returns 0 when the art actually changed.
+_speaking_pose() {
+    local who=${1-}
+    [[ -n ${SAY_POSE:-} ]] || return 1
+    local pose=$SAY_POSE
+    who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
+    [[ -n ${A_VAR[$who]:-} ]] || return 1
+    local want=$pose
+    [[ $pose == */* ]] || want=$who/$pose
+    ddlc_resolve_sprite "$want" || return 1
+    [[ $REPLY == "${A_VAR[$who]}" ]] && return 1
+    A_VAR[$who]=$REPLY
+    return 0
+}
+
 show_line() {
     local quoted
     if quoted=$(_quote_speech "$1" "$2"); then
         set -- "$1" "$quoted"
     fi
-    _speaker "$1"
+    local posed=0
+    _speaking_pose "$1" && posed=1        # record the art before anything paints
+    SPOKE_DREW=0
+    _speaker "$1"                         # resizes the cast; repaints if it moves
+    # A pose change still has to reach the screen when nobody resized, because
+    # _speaker only redraws if a scale actually changed.
+    (( posed )) && (( ! SPOKE_DREW )) && draw
     _typewriter "$1" "$2"
     draw_dialogue "$1" "$2"
     _wait_key
@@ -966,9 +1009,9 @@ _typewriter() {
     local save_stty=$STTY_SAVED
     # Poll the keyboard between characters rather than reading in the
     # background: a second reader on /dev/tty competes with _wait_key for the
-    # same bytes and the scene stalls on the first line.  One reader, one
-    # place -- so the key is kept and handed to _wait_key, which means a press
-    # finishes the line *and* advances it, the way it does in the game.
+    # same bytes and the scene stalls on the first line.  A press only *finishes
+    # the line* -- it is deliberately not passed on to _wait_key, because in
+    # DDLC one press shows the rest of the text and the next one advances.
     TYPE_KEY=""
     local line c n cells k
     for (( ri = 0; ri < ${#rows[@]}; ri++ )); do
@@ -1012,12 +1055,18 @@ v_pose() {
     local name=${1:-} variant=${2:-}
     [[ -n $name && -n $variant ]] || die "pose wants CHAR POSE, like: pose natsuki HandsOnWaist2"
     if ! on_screen "$name"; then
-        # she may be hidden (offstage voice) -- a pose change is still fine, and
-        # if she has no art at all, skip it rather than ending the scene
-        [[ -n ${A_VAR[$name]:-} || -n ${HIDDEN[$name]:-} ]] || {
-            warn "pose: $name is not in the scene -- skipping"
+        # She is not drawn yet -- hidden, or not cast at all.  Remember the pose
+        # and apply it when she appears, instead of throwing it away: a scene
+        # often says `pose` just before she walks on.
+        local want=$variant
+        [[ $variant == */* ]] || want=$name/$variant
+        if ! ddlc_resolve_sprite "$want"; then
+            (( $? == 2 )) && die "pose: '$want' is ambiguous: $(printf '%s ' $REPLY)"
+            warn "pose: no art called '$variant' for $name -- keeping the current one"
             return 0
-        }
+        fi
+        PENDING_POSE[$name]=$REPLY
+        return 0
     fi
     # let the resolver accept a bare pose name as well as character/pose
     local want=$variant
@@ -1128,17 +1177,18 @@ _box_geom() {
     BOX_W=$(( BOX_R - BOX_L + 1 ))
     BODY_W=$(( BODY_R - BODY_L + 1 ))
 
-    # the plate costs two rows above the frame (its rule, then the name), so
-    # count them in what fits
+    # The plate costs two rows above the frame (its rule, then the name).  Its
+    # rows are always reserved, even for a line with no name: keeping the frame
+    # in one place matters more than the two rows, and a box that grows and
+    # shrinks -- and moves its own rules -- between lines is worse than a gap.
     PLATE_H=2
-    room=$(( ROWS - DIALOG_BOTTOM - 2 ))
-    (( pw > 0 )) && room=$(( room - PLATE_H ))
+    room=$(( ROWS - DIALOG_BOTTOM - 2 - PLATE_H ))
     BODY_H=$DIALOG_H
     (( room < BODY_H )) && BODY_H=$room
     (( BODY_H < 1 )) && BODY_H=1
     # PLATE_H rows of plate sit above the frame
     BOX_T=$(( ROWS - DIALOG_BOTTOM - BODY_H - 1 ))
-    (( pw > 0 && BOX_T < 1 + PLATE_H )) && BOX_T=$(( 1 + PLATE_H ))
+    (( BOX_T < 1 + PLATE_H )) && BOX_T=$(( 1 + PLATE_H ))
     (( BOX_T < 1 )) && BOX_T=1
     BOX_B=$(( BOX_T + BODY_H + 1 ))
     (( BOX_B > ROWS )) && BOX_B=$ROWS
@@ -1207,13 +1257,22 @@ _dialogue_frame() {
     # the hole.  What stops it flickering is that the box is part of the same
     # single write as everything else, not that it is skipped.
 
-    local plate=0 shown_name
+    local out="" plate=0 shown_name
     shown_name=$(_real_name "$D_WHO")
     (( ${#shown_name} > 0 )) && plate=$(( $(_cells "$shown_name") + 2 ))
     _box_geom "$plate"
     # no room for a plate above the frame (a very short terminal): drop it
     # rather than push the name into the box or off the screen
     (( plate > 0 && PLATE_T < 1 )) && { plate=0; PLATE_W=0; }
+    # narration has no name, so it must not inherit the last one.  The old plate
+    # rows are cleared as part of this frame, not left to be overwritten later.
+    if (( plate == 0 )); then
+        local _r
+        for (( _r = PLATE_T; _r < BOX_T; _r++ )); do
+            (( _r >= 1 )) || continue
+            out+=$'\e'"[${_r};${BOX_L}H"$(_blank "$BOX_W")
+        done
+    fi
 
     local -a lines=()
     if (( ${#DLG_OVERRIDE[@]} > 0 )); then
@@ -1224,7 +1283,7 @@ _dialogue_frame() {
         lines=("${DLG_TOP[@]}")
     fi
 
-    local out="" row i seg line
+    local row i seg line
 
     # The plate: its own rows above the box, butted onto the corner.  Two rows --
     # a rule, then the name -- and no rule under the name, so it opens into the
@@ -1296,7 +1355,9 @@ while IFS= read -r line || [[ -n $line ]]; do
     # and her line on one line.  This has to be matched before the plain
     # "name: text" shorthand, or the whole thing would be read as her name.
     if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+pose[[:space:]]+([^:]+):[[:space:]]*(.*)$ ]]; then
-        v_pose "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+        # the pose is applied by show_line before it paints, so she never shows
+        # up in the old art
+        SAY_POSE_NEXT=${BASH_REMATCH[2]}
         v_say "${BASH_REMATCH[1]}: ${BASH_REMATCH[3]}"
         continue
     fi
