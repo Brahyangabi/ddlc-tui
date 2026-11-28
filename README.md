@@ -49,7 +49,8 @@ the last frames land gently instead of snapping to full brightness.
 **Getting bigger.** Nearest-neighbour resampling anchored at her feet, so she
 grows upward from her spot instead of sliding or cropping her shoes. Defaults
 are `0.94` → `1.06` over 24 frames at 30fps (~0.8s), which reads as "slightly
-bigger" rather than a zoom effect. The scale is the drawn *footprint* (a 0.94
+bigger" rather than a zoom effect. The default is the snappier `-e 1 -n 5
+--fps 60`: five frames, no zoom on top of the base scale, about 83ms. The scale is the drawn *footprint* (a 0.94
 frame of a 75-cell sprite covers 70 cells), not just the sampling density, and
 the sprite's box is always placed at its settled size so her feet stay on one
 row for the whole animation instead of sinking as she grows.

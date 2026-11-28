@@ -16,7 +16,7 @@
 #   scripts/appear.sh sayori                   # by name
 #   scripts/appear.sh sayori --scale 60%       # ...at natsuki's size
 #   scripts/appear.sh natsuki --bg bgs/clubroom.ans
-#   scripts/appear.sh -e 1 -n 10 --speed 2.5   # quick little pop-in
+#   scripts/appear.sh -e 1 -n 5 --fps 60       # the default look
 #   scripts/appear.sh --duration 0.25 -n 15    # 15 frames in a quarter second
 #
 # Options:
@@ -40,8 +40,12 @@
 #                        little pop-in zoom on top of it.
 #   -s, --start-scale N  scale on the first frame          (default 0.94)
 #   -e, --end-scale N    scale once settled                (default 1.06)
-#   -n, --frames N       number of frames                  (default 24)
-#       --fps N          frames per second                 (default 30)
+#
+# The default is `-e 1 -n 5 --fps 60`: five frames, no extra zoom on top of the
+# base size, a third of a second in all.  Long enough to read as a fade and a
+# settle, short enough that a scene does not wait on it.
+#   -n, --frames N       number of frames                  (default 5)
+#       --fps N          frames per second                 (default 60)
 #       --speed N        playback multiplier: 2 is twice as fast, 0.5 half
 #                        (default 1)
 #       --duration SEC   make the whole appear take SEC seconds, whatever
@@ -76,8 +80,8 @@ SPRITE="$root/sprites/natsuki/Turnedaway3.ans"
 BG=""
 SCALE0=0.94
 SCALE1=1.06
-FRAMES=24
-FPS=30
+FRAMES=5
+FPS=60
 GAMMA=0.8
 OFFX=0
 OFFY=0
