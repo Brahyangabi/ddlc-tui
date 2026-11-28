@@ -31,8 +31,6 @@ text However, I just sigh and idle in front of the crosswalk and let Sayori catc
 
 unveil sayori
 sayori pose ori16
-unhide sayori
-sayori pose ori16
 sayori pose ori16: Haaahhh...haaahhh...
 sayori: I overslept again!
 sayori: But I caught you this time!
@@ -112,7 +110,6 @@ text I guess I have no choice but to start with the anime club...
 sayori: Hellooo?
 sayori pose say2
 unhide sayori
-sayori pose say2
 
 mc: Sayori...?
 
