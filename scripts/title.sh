@@ -184,9 +184,9 @@ _paint_name() {
     out+=$'\e'"[${frow};${left}H${body}|"
     out+=$'\e'"[38;2;255;255;255m$field"
     if (( NAME_FOCUS )); then
-        out+=$'\e'"[7m \e[27m"
+        out+=$'\e[7m'$'\e[27m'
     else
-        out+=$'\e'"[0m$body "
+        out+=$'\e[0m'"$body "
     fi
     out+=$'\e'"[38;2;255;106;193m"
     out+=$(_blank $(( inner - used - 1 )))
@@ -198,13 +198,13 @@ _paint_name() {
     if (( NAME_FOCUS )); then
         out+=$'\e'"[38;2;170;170;180m   OK"
     else
-        out+=$'\e'"[1m\e[38;2;255;255;255m > OK\e[22m"
+        out+=$FONT_ON" > OK"$FONT_OFF
     fi
     out+=$'\e'"[38;2;255;106;193m"
     out+=$(_blank $(( inner - 5 )))
     out+=$'\e'"[38;2;255;106;193m|"
 
-    printf '%s\e[0m' "$out"
+    printf '%s' "$out"$'\e[0m'
 }
 
 # ---- painting the stage -----------------------------------------------------
