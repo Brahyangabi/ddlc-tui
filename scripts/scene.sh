@@ -752,10 +752,18 @@ v_cast() {
             A_POS[$name]=$pos
             A_SCALE[$name]=0.94
         fi
-        A_VAR[$name]=${var[$name]}
+        # `cast` is a re-layout, not a reset.  Someone already on stage keeps
+        # the art she is in -- otherwise `cast monika natsuki yuri` would put
+        # Natsuki back in her default pose and undo the `natsuki pose y14`
+        # above it, with no `pose` line able to win, because the next `cast`
+        # would overwrite it again.
+        if [[ -n ${A_VAR[$name]:-} && ( ${T_ALPHA[$name]:-0} != 0 || -n ${HIDDEN[$name]:-} ) ]]; then
+            var[$name]=${A_VAR[$name]}
+        fi
         # a pose set while she was off stage wins over the default
-        [[ -n ${PENDING_POSE[$name]:-} ]] && A_VAR[$name]=${PENDING_POSE[$name]}
+        [[ -n ${PENDING_POSE[$name]:-} ]] && var[$name]=${PENDING_POSE[$name]}
         unset 'PENDING_POSE[$name]'
+        A_VAR[$name]=${var[$name]}
         # A hidden character is laid out but stays invisible: `hide` is how a
         # scene says "she is here but not on screen", and a later `cast` must
         # not undo it.  `unhide` is the way back.
