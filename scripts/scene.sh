@@ -737,9 +737,17 @@ _box_geom() {
     local pw=${1:-0} room
     BODY_L=$DIALOG_MARGIN
     BODY_R=$(( COLS - DIALOG_MARGIN ))
-    (( BODY_R - BODY_L + 1 >= 20 )) || { BODY_L=1; BODY_R=$COLS; }
-    (( BODY_R >= COLS )) && BODY_R=$(( COLS - 1 ))
+    # Too narrow for the margins: use the full width.  The frame needs a wall
+    # *and* a rule corner on both sides, so the inside starts at column 2 and
+    # the left wall can never be column 0.
+    # The last two columns are never written: a cell in the final column leaves
+    # the cursor "pending", and the next cursor move turns that into a wrap and
+    # scrolls the whole screen.
+    (( BODY_R - BODY_L + 1 >= 20 )) || { BODY_L=2; BODY_R=$(( COLS - 2 )); }
+    (( BODY_R > COLS - 2 )) && BODY_R=$(( COLS - 2 ))
     BOX_L=$(( BODY_L - 1 ))
+    (( BOX_L < 1 )) && BOX_L=1
+    BODY_L=$(( BOX_L + 1 ))
     BOX_R=$(( BODY_R + 1 ))
     BOX_W=$(( BOX_R - BOX_L + 1 ))
     BODY_W=$(( BODY_R - BODY_L + 1 ))
