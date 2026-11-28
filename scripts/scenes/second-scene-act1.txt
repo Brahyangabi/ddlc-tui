@@ -104,9 +104,7 @@ text Yuri, who appears comparably more mature and timid, seems to have a hard ti
 
 mc: Ah... Well, it's nice to meet both of you.
 
-hide yuri
-
-hide natsuki
+hide yuri natsuki
 
 sayori: And it sounds like you already know Monika, is that right?
 
