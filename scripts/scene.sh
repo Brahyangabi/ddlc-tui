@@ -1447,7 +1447,6 @@ v_hide() {
         who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
         who=${who,,}
         [[ -n ${A_VAR[$who]:-} ]] && drew=1
-        A_ALPHA[$who]=0
         T_ALPHA[$who]=0
         S_ALPHA[$who]=0
         HIDDEN[$who]=1
@@ -1456,8 +1455,7 @@ v_hide() {
         RS_ALPHA[$who]=0
         [[ -n ${A_VAR[$who]:-} ]] && RS_HIDDEN[$who]=1
     done
-    (( FASTFORWARD )) && return 0
-    draw
+    (( drew )) && animate 220
 }
 
 # unhide NAME ...  put a hidden character back where she was.  Fades in rather
