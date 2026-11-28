@@ -1,5 +1,7 @@
 cast sayori yuri natsuki
 
+yuri pose yuri2
+
 sayori: I'm Sayori!
 
 hide yuri
@@ -10,3 +12,5 @@ sayori: Yo where tf is everyone
 cast sayori monika natsuki
 
 sayori: lets see
+
+sayori pose say24
