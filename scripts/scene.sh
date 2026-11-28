@@ -3,6 +3,7 @@
 # scene.sh -- run a DDLC scene script in the terminal.
 #
 #   scripts/scene.sh scripts/scenes/act1.txt
+#   scripts/scene.sh --no-wait scripts/scenes/act1.txt   # do not stop per line
 #   scripts/scene.sh --verbs              # what a scene file can say
 #
 # Design: the screen is a *state* -- a background plus a set of characters,
@@ -37,6 +38,8 @@ MOVE_MS=240
 APPEAR_MS=160
 COLS=0
 ROWS=0
+WAIT=1          # dialogue waits for space/enter; --no-wait plays it through
+STTY_SAVED=""   # the terminal's original mode, restored on the way out
 while (($#)); do
     case $1 in
         --verbs) VERBS=1; shift ;;
@@ -44,6 +47,7 @@ while (($#)); do
         --frames) FRAMES=${2?}; shift 2 ;;
         --move-ms) MOVE_MS=${2?}; shift 2 ;;
         --appear-ms) APPEAR_MS=${2?}; shift 2 ;;
+        --no-wait) WAIT=0; shift ;;
         --cols) COLS=${2?}; shift 2 ;;
         --rows) ROWS=${2?}; shift 2 ;;
         -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -78,8 +82,8 @@ scene.sh vocabulary -- a scene file is one directive per line
                           she has dialogue while she is there.
   exit CHAR [SIDE]        slide out; defaults to the edge she came in by
   move CHAR POS           slide to POS (same values as place)
-  say CHAR: TEXT          dialogue
-  text TEXT               narration
+  say CHAR: TEXT          dialogue -- waits for space/enter before moving on
+  text TEXT               narration -- also waits
   pause MS                wait
   clear                   empty the screen (characters leave)
   allhide                 clear characters but keep the background
@@ -116,6 +120,9 @@ declare -A BASE_SCALE=() ENTER_SIDE=() ENTER_POS=()
 declare -A S_POS=() S_ALPHA=() S_SCALE=()
 declare -A T_POS=() T_ALPHA=() T_SCALE=()
 SEAT=0            # bumped on every cast, so drawing order is stable
+# the dialogue currently showing.  Kept as state, not just printed once, because
+# every animation redraws the scene and must paint the box back over the top.
+D_WHO="" D_TEXT="" D_SHOWN=0
 
 # ---- utf-8: a sprite's width in cells -------------------------------------
 # bash counts bytes; the renderer needs cells.  Glyphs in these .ans files are
@@ -204,7 +211,7 @@ draw() {
         printf 'sp %d %s %s %s %s %s\n' "${#files[@]}" "$name" "$x" "$y" \
             "$sc" "${A_ALPHA[$name]}" >> "$plan"
     done
-    (( ${#files[@]} )) || return 0
+    (( ${#files[@]} )) || { draw_dialogue; return 0; }
     LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
         -v HASKEY=1 -v KEYFLOOD=1 -v KEYR=0 -v KEYG=0 -v KEYB=0 \
         -f "$here/lib/render.awk" "$plan" "${files[@]}" |
@@ -215,6 +222,7 @@ draw() {
             # written newline scrolls the screen (see appear.sh)
             printf '%s' "$line"
         done
+    draw_dialogue          # the box lives over the scene, not in it
 }
 
 # ---- timing ----------------------------------------------------------------
@@ -600,11 +608,53 @@ v_say() {
     local rest=$*
     local who=${rest%%:*} text=${rest#*:}
     text=${text# }
-    printf '%s' "$ESC[0m"
-    draw_dialogue "$who" "$text"
+    show_line "$who" "$text"
 }
 
-v_text() { draw_dialogue "" "$*"; }
+v_text() { show_line "" "$*"; }
+
+# ---- keyboard --------------------------------------------------------------
+# Waiting for a key means putting the terminal in raw mode.  Note the reading is
+# always from /dev/tty, never stdin: the scen* loop has stdin redirected to the
+# scene file, so `read` without a redirect would eat the script's own lines.
+# Piped output has no terminal to read from, so waiting is skipped -- which is
+# also what makes the renderer testable.
+_tty_raw() {
+    [[ -r /dev/tty ]] || return 1
+    STTY_SAVED=$(stty -g < /dev/tty 2>/dev/null) || { STTY_SAVED=""; return 1; }
+    stty -echo -icanon min 1 time 0 < /dev/tty 2>/dev/null || { _tty_restore; return 1; }
+    return 0
+}
+_tty_restore() {
+    [[ -n ${STTY_SAVED:-} ]] || return 0
+    stty "$STTY_SAVED" < /dev/tty 2>/dev/null || true
+    STTY_SAVED=""
+}
+
+# _wait_key -- block until space or enter.  Any other key is ignored, so a
+# stray keystroke cannot skip a line; escape or q leaves the scene.
+_wait_key() {
+    (( WAIT )) || return 0
+    _tty_raw || return 0
+    local k save=$STTY_SAVED
+    while :; do
+        if ! IFS= read -r -s -n1 k < /dev/tty; then break; fi
+        case $k in
+            ' '|$'\n'|$'\r') break ;;
+            ''|q|Q|$'\e') _tty_restore; exit 0 ;;
+            *) : ;;   # anything else: keep waiting
+        esac
+    done
+    STTY_SAVED=$save
+    _tty_restore
+}
+
+# show_line NAME TEXT -- put a line up and wait for the reader, DDLC style: the
+# script does not advance until space or enter.
+show_line() {
+    draw_dialogue "$1" "$2"
+    _wait_key
+}
 
 v_pause() {
     local ms=${1:-400}
@@ -625,38 +675,182 @@ v_scale() {
     BASE_SCALE[$REPLY]=$sc
 }
 
-v_clear() { clear_cast; BG=""; printf '%s[H%s[2J' "$ESC" "$ESC"; }
+v_clear() { clear_cast; BG=""; D_WHO=""; D_TEXT=""; D_SHOWN=0; printf '%s[H%s[2J' "$ESC" "$ESC"; }
 v_allhide() { clear_cast; }
 
 # ---- dialogue box ----------------------------------------------------------
-# One line, on the bottom row: "<name>: <text>", truncated to the terminal.
-# The state is redrawn underneath so the box sits over the scene; a real
-# dialogue system (wrapping, typewriter, choices) comes later.
-draw_dialogue() {
-    local who=$1 text=$2 line n
-    if [[ -n $who ]]; then line="$who: $text"; else line="$text"; fi
-    # The dialogue goes on the last row, and the last row's final cell is left
-    # alone: writing it leaves the cursor "pending" and the next cursor move
-    # wraps and scrolls the whole screen.  So the text is trimmed to COLS-2
-    # cells and the padding stops two cells short of the edge.
-    # Trim to COLS-4 *cells* (a braille glyph is 3 bytes but one column), in
-    # plain bash: the .ans widths are per-byte UTF-8 and awk's substr counts
-    # bytes, which is how a long line ended up wider than the terminal.
-    local out="" cells=0 ch
+# A drawn rectangle, not a sprite: a dialogue box in a terminal should look like
+# the terminal, so this is rules and cells written into the frame, in DDLC's
+# shape -- a wide black panel with a pink outline, and a smaller name plate
+# riding its top-left corner with a white outline that is open at the bottom.
+#
+#     +---------------------------------+
+#     +---------+                       |
+#     | Natsuki |  What's your problem?!|
+#     +---------+                       |
+#     |                                 |
+#     +---------------------------------+
+#
+# ~10 columns of background either side, ~6 rows underneath: the box floats.
+DIALOG_H=6        # body rows, not counting the two rules
+DIALOG_MARGIN=10  # background columns kept clear either side
+DIALOG_BOTTOM=6   # background rows kept clear underneath
+BOX_PINK=$'\e[38;2;255;106;193m'
+BOX_WHITE=$'\e[38;2;245;245;245m'
+BOX_BLACK=$'\e[48;2;0;0;0m'
+
+_blank() { local n=${1:-0} out=""; while ((n-- > 0)); do out+=" "; done; printf '%s' "$out"; }
+# cells, not bytes: a scene may use non-ASCII in a name or a line
+_cells() {
+    local n=0 ch
+    while IFS= read -r -n1 ch; do [[ -n $ch ]] && n=$((n + 1)); done < <(printf '%s' "$1")
+    printf '%s' "$n"
+}
+
+# _cut STR N MODE -> the first N cells (MODE=head) or everything after them
+_cut() {
+    local str=$1 want=$2 mode=${3:-head} n=0 ch out="" 
     while IFS= read -r -n1 ch; do
         [[ -z $ch ]] && continue
-        if (( cells >= COLS - 4 )); then break; fi
-        out+=$ch
-        cells=$(( cells + 1 ))
-    done < <(printf '%s' "$line")
-    line=$out
-    printf '%s[%d;1H%s[0m %s' "$ESC" "$ROWS" "$ESC" "$line"
+        if (( n < want )); then
+            [[ $mode == head ]] && out+=$ch
+        else
+            [[ $mode == tail ]] && out+=$ch
+        fi
+        n=$(( n + 1 ))
+    done < <(printf '%s' "$str")
+    printf '%s' "$out"
+}
+
+# _box_geom PLATE_W -> the geometry every other function reads
+#   BOX_L BOX_R BOX_T BOX_B   the frame, inclusive
+#   BODY_L BODY_R BODY_W      the inside, inclusive
+#   BODY_H                    rows of inside
+#   PLATE_W                   plate inner width, clamped to what fits
+_box_geom() {
+    local pw=${1:-0} room
+    BODY_L=$DIALOG_MARGIN
+    BODY_R=$(( COLS - DIALOG_MARGIN ))
+    # too narrow for the margins: fall back to a box that fills the width
+    (( BODY_R - BODY_L + 1 >= 20 )) || { BODY_L=1; BODY_R=$COLS; }
+    (( BODY_R >= COLS )) && BODY_R=$(( COLS - 1 ))
+    BOX_L=$(( BODY_L - 1 ))
+    BOX_R=$(( BODY_R + 1 ))
+    BODY_W=$(( BODY_R - BODY_L + 1 ))
+
+    room=$(( ROWS - DIALOG_BOTTOM - 2 ))
+    BODY_H=$DIALOG_H
+    (( room < BODY_H )) && BODY_H=$room
+    (( BODY_H < 1 )) && BODY_H=1
+    BOX_T=$(( ROWS - DIALOG_BOTTOM - BODY_H - 1 ))
+    (( BOX_T < 1 )) && BOX_T=1
+    BOX_B=$(( BOX_T + BODY_H + 1 ))
+
+    PLATE_W=$pw
+    (( PLATE_W > BODY_W - 2 )) && PLATE_W=$(( BODY_W - 2 ))
+}
+
+# draw_dialogue [NAME] [TEXT] -- paint the box over the scene.  With no
+# arguments it re-paints the line already up, so a redraw during an animation
+# does not wipe the dialogue.
+draw_dialogue() {
+    if (( $# > 0 )); then D_WHO=${1-}; D_TEXT=${2-}; D_SHOWN=1; fi
+    (( D_SHOWN )) || return 0
+    (( ROWS >= 10 && COLS >= 24 )) || return 0
+
+    local plate=0
+    (( ${#D_WHO} > 0 )) && plate=$(( $(_cells "$D_WHO") + 2 ))
+    _box_geom "$plate"
+
+    # Body text, wrapped to the inside width.  The plate owns the top-left, so
+    # when there is a name the text starts under it; narration starts at the top.
+    local text_row=1
+    (( plate > 0 )) && text_row=3
+    local room=$(( BODY_H - text_row + 1 ))
+    (( room < 1 )) && room=1
+    local wrapw=$(( BODY_W - 4 ))
+    (( wrapw < 1 )) && wrapw=1
+
+    # wrap on words, not characters.  A word too long for the box on its own is
+    # broken, because the alternative is it running through the outline.
+    local -a words=() lines=() long=()
+    local plain=${D_TEXT//$'\t'/ }
+    read -r -a words <<< "$plain" || true
+    local cur="" w wc
+    for w in "${words[@]}"; do
+        wc=$(_cells "$w")
+        while (( wc > wrapw )); do
+            long+=("$(_cut "$w" "$wrapw" head)")
+            w=$(_cut "$w" "$wrapw" tail); wc=$(_cells "$w")
+        done
+        if [[ -z $cur ]]; then
+            cur=$w
+        elif (( $(_cells "$cur") + 1 + wc <= wrapw )); then
+            cur+=" $w"
+        else
+            lines+=("$cur"); cur=$w
+        fi
+        # a broken word leaves its tail to start the next line
+        if (( ${#long[@]} > 0 )); then
+            lines+=("${long[@]}"); long=()
+            [[ -n $cur ]] && { lines+=("$cur"); cur=""; }
+        fi
+    done
+    [[ -n $cur ]] && lines+=("$cur")
+    # only the rows that exist: the box is a fixed height, so a long speech is
+    # clipped rather than allowed to grow the frame
+    if (( ${#lines[@]} > room )); then
+        lines=("${lines[@]:0:room}")
+        lines[$((room - 1))]+="..."
+    fi
+
+    # The plate rides the box's top rule, the way DDLC's name tag does: a white
+    # rule across the top of the name, white sides either side of it, and no rule
+    # underneath -- it opens into the box rather than boxing the name in.
+    local row i out="" seg fill
+    local pt=$(( PLATE_W + 2 ))          # plate's footprint on a row
+    local dash
+    for (( row = BOX_T; row <= BOX_B; row++ )); do
+        out+=$'\e'"[${row};${BOX_L}H"$BOX_BLACK$BOX_PINK
+        if (( row == BOX_T || row == BOX_B )); then
+            if (( row == BOX_T && plate > 0 && pt < BODY_W - 2 )); then
+                dash=$(_blank "$PLATE_W"); dash=${dash// /-}
+                fill=$(_blank $(( BODY_W - 2 - pt ))); fill=${fill// /-}
+                out+="+"$BOX_WHITE"+"$dash"+"
+                out+=$BOX_PINK$fill"+"
+            else
+                out+="+"
+                seg=$(_blank $(( BODY_W - 2 )))
+                out+=${seg// /-}
+                out+="+"
+            fi
+        else
+            out+="|"
+            i=$(( row - BOX_T ))          # 1..BODY_H, inside the box
+            if (( plate > 0 && i == 1 && pt < BODY_W - 2 )); then
+                out+=$BOX_WHITE"| "$D_WHO
+                out+=$(_blank $(( PLATE_W - $(_cells "$D_WHO") - 1 )))
+                out+=" |"
+                out+=$BOX_PINK$(_blank $(( BODY_W - 2 - pt )))
+            elif (( i >= text_row && i - text_row < ${#lines[@]} )); then
+                line=${lines[$(( i - text_row ))]}
+                out+=$BOX_WHITE"  "$line
+                seg=$(( $(_cells "$line") + 2 ))
+                (( seg < BODY_W )) && out+=$(_blank $(( BODY_W - seg )))
+            else
+                out+=$(_blank "$BODY_W")
+            fi
+            out+=$BOX_PINK"|"
+        fi
+    done
+    printf '%s' "$out"
 }
 
 # ---- main ------------------------------------------------------------------
 _plan=$(mktemp "${TMPDIR:-/tmp}/ddlc-scene.XXXXXX") || die "cannot create a temp file"
 cleanup() {
     rm -f "$_plan"
+    _tty_restore
     printf '%s[0m%s[?25h' "$ESC" "$ESC"
     tput cnorm 2>/dev/null || true
     return 0

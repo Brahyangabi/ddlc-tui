@@ -15,7 +15,7 @@ screen and the runtime works out where they stand and how they move:
     natsuki: What's your problem?!
     cast sayori natsuki          # they swap -- both slide
     sayori: Nothing~ I just find it interesting.
-    intrude sayori left          # in from the left, beat, back out
+    intrude sayori left          # in from the left, and stays
 
 Characters are positioned by how many of them are on screen, the way DDLC does
 it: one is centred, two are left and right, three fill left/centre/right, four
@@ -26,3 +26,12 @@ You should not need `scale` at all: layout measures the *ink* in each `.ans`
 (padding excluded), so every sprite appears at its real size next to the others.
 `--scale` in the argument list and `scale CHAR N` in a scene remain for art that
 is exported at the wrong size.
+
+## Dialogue
+
+`name: text` puts a line up in the box and **waits for space or enter** before
+the next directive runs.  `text ...` is the same without a name plate.  Other
+keys do nothing, so a stray press cannot skip a line; `q` or escape leaves.
+
+Pass `--no-wait` to play the whole scene through without stopping, which is what
+you want when capturing frames.

@@ -63,6 +63,32 @@ departures fade out, anyone whose place changed slides.  Positions come from how
 many characters are on screen, the way DDLC lays them out: one centred, two
 left/right, three left/centre/right, four spread.
 
+### The dialogue box
+
+Dialogue is drawn by the runtime, not by an `.ans` sprite: a box in a terminal
+should look like the terminal.  It is DDLC's shape, built out of cells and rules
+-- a wide black panel with a pink outline, floating about ten columns in from
+each side and six rows off the floor, with a smaller white-outlined name plate
+riding its top-left corner.  The plate has no bottom rule; it opens into the box.
+
+```
++--------------------------------+
++-----------+                   |
+| natsuki   |  What's your        |
++-----------+  problem?!          |
+|                                |
++--------------------------------+
+```
+
+Long lines wrap on words inside the box and are clipped to its fixed height, so
+the scene behind it is never resized.  `--no-wait` turns off the key gate, and
+piped output skips it automatically so frames can be captured.
+
+Scripts stop at every line: `say`/`text` draw the box and wait for **space** or
+**enter** before the next directive.  Other keys are ignored, so a stray press
+cannot skip a line; `q` or escape leaves the scene.  There is no typewriter yet
+-- the whole line appears at once.
+
 `scripts/lib/render.awk` is the frame composer: it takes a plan (a background
 plus N sprites with positions, scales and alphas) and draws one composited
 frame.  That is the piece `appear.sh` did not have -- it could only draw one
