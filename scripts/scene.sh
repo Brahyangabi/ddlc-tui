@@ -964,14 +964,27 @@ _settle_pos() {   # _settle_pos CHAR POS FROM_SIDE WIDTH -> fraction
 v_enter() {
     local name=${1:-} side=${2:-left} pos w settle
     [[ -n $name ]] || die "enter wants a character"
-    ddlc_resolve_sprite "$name" || die "no such sprite: $name"
+    # A pose queued for a character who is not on screen yet -- written as
+    # `sayori pose ori1` before `intrude sayori`, which is how a scene says
+    # "bring her on in this pose" -- is applied here, before she is drawn.
+    # Otherwise she walks on in whatever pose `cast`/`enter` defaults to and
+    # only changes once she is already up, which is the visible hitch.
+    if [[ -n ${PENDING_POSE[$name]:-} ]]; then
+        local want=${PENDING_POSE[$name]}
+        ddlc_resolve_sprite "$want" && { A_VAR[$name]=$REPLY; unset 'PENDING_POSE[$name]'; }
+    fi
+    local _have=${A_VAR[$name]:-}
+    if [[ -z $_have ]]; then
+        ddlc_resolve_sprite "$name" || die "no such sprite: $name"
+        _have=$REPLY
+    fi
     if on_screen "$name"; then
         die "enter: '$name' is already on screen (use move, or leave first)"
     fi
     snapshot
-    A_VAR[$name]=$REPLY
+    A_VAR[$name]=$_have
     pos=${POS_HINT:-$(awk -v c="$COLS" 'BEGIN{printf "%.4f", 0.5}')}
-    w=$(sprite_width "$REPLY" "$REPLY")
+    w=$(sprite_width "$_have" "$_have")
     # she starts off screen; where she stops depends on who is already there
     A_POS[$name]=$(_edge_pos "$side" "$name")
     A_ALPHA[$name]=1; A_SCALE[$name]=$SPEAK_IDLE
@@ -1354,6 +1367,12 @@ _real_name() {
     case ${who,,} in
         mc|me|player|"${PLAYER_NAME,,}") printf '%s' "$PLAYER_NAME"; return 0 ;;
     esac
+    # "Girl 1" is Yuri before the protagonist knows her name.  The plate shows
+    # what the script wrote; only the character lookup goes through the alias.
+    if [[ -n $who && -n ${DDLC_ALIAS[$who]:-} ]]; then
+        printf '%s' "$who"
+        return 0
+    fi
     # A character with a hidden name speaks as ???.  Narration and anything
     # that is not a character keeps whatever it was given.
     if [[ -n $who && ${UNVEILED[${who,,}]:-} == hidden ]]; then
@@ -1459,8 +1478,11 @@ _speaker() {
     # no speaker at all.  Whoever spoke last keeps her full size -- DDLC does not
     # reset the cast to idle on an MC line, only when another girl takes over.
     [[ -z $who ]] && return 0
-    # "sayori/3a" and "sayori" are the same character
+    # "sayori/3a" and "sayori" are the same character, and "Girl 1" is a name
+    # the scene gave to a character it registered with `alias`
+    who=$(ddlc_alias_of "$who")
     who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
+    who=${who,,}
     ! on_screen "$who" && return 0
     # She keeps the floor across an mc line.  Do not return early on "same
     # speaker" alone: if she spoke, the player spoke, and now she speaks again,
@@ -1508,7 +1530,9 @@ _speaking_pose() {
     local who=${1-}
     [[ -n ${SAY_POSE:-} ]] || return 1
     local pose=$SAY_POSE
+    who=$(ddlc_alias_of "$who")
     who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
+    who=${who,,}
     [[ -n ${A_VAR[$who]:-} ]] || return 1
     local want=$pose
     [[ $pose == */* ]] || want=$who/$pose
@@ -1775,6 +1799,19 @@ v_stopmusic() {
 #
 # The swap keeps her position, her alpha and her scale: only the picture
 # changes.  If she is on screen it is a redraw, not a re-entrance.
+# alias DISPLAY CHARACTER -- "Girl 1" is Yuri until the protagonist is told her
+# name.  Everything else -- the art, the pose, the scale when she speaks, the
+# save/restore -- goes by the character, so this is the only place the two
+# names have to meet.
+v_alias() {
+    local display=${1-} who=${2-}
+    if [[ -z $display || -z $who ]]; then
+        warn "alias wants: alias DISPLAY CHARACTER (like: alias Girl 1 yuri)"
+        return 0
+    fi
+    ddlc_alias_set "$display" "$who"
+}
+
 v_pose() {
     local name=${1:-} variant=${2:-}
     [[ -n $name && -n $variant ]] || die "pose wants CHAR POSE, like: pose natsuki HandsOnWaist2"
@@ -1790,7 +1827,8 @@ v_pose() {
     # writes on purpose (change the art while she is off screen), so a pose set
     # while she is hidden must land on her, not be queued as "for when she walks
     # on".  That queue is for characters who have not been cast at all.
-    local who; who=$(ddlc_character_of "$name" 2>/dev/null || printf '%s' "$name")
+    local who; who=$(ddlc_alias_of "$name")
+    who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
     who=${who,,}
     if [[ -n ${A_VAR[$who]:-} ]]; then
         local want=$variant
@@ -2218,10 +2256,60 @@ _run_line() {
     line=${line#"${line%%[![:space:]]*}"}
     line=${line%"${line##*[![:space:]]}"}
     [[ -n $line ]] || return 0
+    # "Girl 1<yuri> pose yuri2: ...", and "Girl 1<yuri>: ..." -- a display name
+    # with the character it stands for in angle brackets.  This is the same
+    # thing as a separate `alias Girl 1 yuri` line, written where it is needed,
+    # and it has to be read before anything splits the line on ':' or on
+    # whitespace, or "Girl 1<yuri>" is taken for the name.
+    # The pattern lives in a variable on purpose.  Written inline, the "<(" in
+    # it is read by bash's lexer as the start of a process substitution, and
+    # what reaches the matcher is /dev/fd/63/dev/fd/62 -- the line then falls
+    # through to "name: text" and the whole thing becomes the speaker's name.
+    # Only the name half of the line can carry it: the text has its own
+    # brackets (`<mc>` for the player, `<name>` for a saved name), and those
+    # are substitutions, not aliases.
+    local _alias_re='^([^<]*)<([A-Za-z0-9_/]+)>(.*)$'
+    local _head=${line%%:*}
+    if [[ $_head == *"<"* && $line =~ $_alias_re ]]; then
+        local _display=${BASH_REMATCH[1]} _who=${BASH_REMATCH[2]}
+        ddlc_alias_set "$_display" "$_who"
+        # and for this line, speak through the character: the rest is a normal
+        # directive (` pose yuri2: text` or `: text`).  The display name stays
+        # the speaker -- the alias table is what tells the stage, the pose and
+        # the save file that it is yuri talking.
+        local _rest=${BASH_REMATCH[3]}
+        _rest=${_rest# }
+        if [[ $_rest == pose[[:space:]]* ]]; then
+            local _pose_re='^pose[[:space:]]+([^:[:space:]]+)[[:space:]]*:[[:space:]]*(.*)$'
+            if [[ $_rest =~ $_pose_re ]]; then
+                _run_line "$_display pose ${BASH_REMATCH[1]}: ${BASH_REMATCH[2]}"
+                return 0
+            fi
+        fi
+        if [[ $_rest == :* ]]; then
+            _run_line "$_display: ${_rest#: }"
+            return 0
+        fi
+        _run_line "$_display$_rest"
+        return 0
+    fi
+    # "sayori pose ori18 hide: Yes!  Let's go~!" -- a pose, the line, and she
+    # is gone.  Read before the plain pose form below, which would take "hide"
+    # for a motion modifier and swallow the line.
+    local _posehide_re='^(.+?)[[:space:]]+pose[[:space:]]+([^:[:space:]]+)[[:space:]]+hide:[[:space:]]*(.*)$'
+    if [[ $line =~ $_posehide_re ]]; then
+        SAY_POSE_NEXT=${BASH_REMATCH[2]}
+        SAY_HIDE_NEXT=1
+        v_say "${BASH_REMATCH[1]}: ${BASH_REMATCH[3]}"
+        return 0
+    fi
     # "natsuki pose HandsOnWaist2: Not like I made it for you!" -- a pose change
     # and her line on one line.  This has to be matched before the plain
     # "name: text" shorthand, or the whole thing would be read as her name.
-    if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+pose[[:space:]]+([^:]+):[[:space:]]*(.*)$ ]]; then
+    # The name may have spaces in it -- "Girl 1 pose yuri2: ..." -- so it is
+    # taken as everything before the first " pose " rather than a word.
+    local _saypose_re='^(.+?)[[:space:]]+pose[[:space:]]+([^:]+):[[:space:]]*(.*)$'
+    if [[ $line =~ $_saypose_re ]]; then
         # the pose is applied by show_line before it paints, so she never shows
         # up in the old art
         # "sayori pose ori18 jumps: ..." -- the word after the pose is a motion
@@ -2231,15 +2319,6 @@ _run_line() {
         SAY_POSE_NEXT=${POSE_TAIL%% *}
         MOTION_NEXT=""
         [[ $POSE_TAIL == *" "* ]] && MOTION_NEXT=${POSE_TAIL#* }
-        v_say "${BASH_REMATCH[1]}: ${BASH_REMATCH[3]}"
-        return 0
-    fi
-    # "sayori pose ori18 hide: Yes!  Let's go~!" -- a pose, the line, and she is
-    # gone.  Both forms are read before the plain shorthand, or "sayori hide"
-    # would be taken as the speaker's name.
-    if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+pose[[:space:]]+([^:[:space:]]+)[[:space:]]+hide:[[:space:]]*(.*)$ ]]; then
-        SAY_POSE_NEXT=${BASH_REMATCH[2]}
-        SAY_HIDE_NEXT=1
         v_say "${BASH_REMATCH[1]}: ${BASH_REMATCH[3]}"
         return 0
     fi
@@ -2292,6 +2371,8 @@ _run_line() {
         hide)       v_hide $rest ;;
         unhide)     v_unhide $rest ;;
         pose)       v_pose $rest ;;
+        alias|aliases)   v_alias $rest ;;
+        unalias)    DDLC_ALIAS=() ;;
         jump)       v_jump $rest ;;
         files)      v_files $rest ;;
         ifnot)      v_ifnot $rest ;;
