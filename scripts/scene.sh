@@ -1455,7 +1455,7 @@ v_hide() {
         RS_ALPHA[$who]=0
         [[ -n ${A_VAR[$who]:-} ]] && RS_HIDDEN[$who]=1
     done
-    (( drew )) && animate 220
+    (( drew )) && tween 220
 }
 
 # unhide NAME ...  put a hidden character back where she was.  Fades in rather
