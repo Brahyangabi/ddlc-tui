@@ -30,6 +30,7 @@ export DDLC_ROOT
 . "$here/lib/sprites.sh"
 . "$here/lib/stage.sh"
 . "$here/lib/music.sh"
+. "$here/lib/filesystem.sh"
 
 ESC=$'\e'
 die()  { printf 'scene.sh: %s\n' "$1" >&2; exit "${2:-1}"; }
@@ -124,6 +125,15 @@ scene.sh vocabulary -- a scene file is one directive per line
                           the second one changes pose and says the line in the
                           same breath, which is how DDLC does it.
   jump CHAR [MS]          a quick hop: up and back down, once
+  files [op ARG]          the player's own files: no args lists them.
+                          `files delete sayori`, `files restore` (bring back
+                          everything deleted), `files reset` (start over).
+                          These live in a working copy outside the repo, so a
+                          deleted .chr stays deleted across restarts.
+  ifnot FILE DIRECTIVE    run DIRECTIVE only if FILE is gone -- the other way
+  ifexists FILE DIRECTIVE ...; same, only if it is still there
+  read FILE               read a .chr: notes page in the dialogue box, a
+                          recording plays, a picture says what it is
   next FILE               fade to black and continue in another scene file
                           (`next second-scene-act1.txt`, or a path)
   sayori hide: TEXT       she says it and is gone -- the line stays on screen
@@ -1275,6 +1285,67 @@ v_jump() {
     draw
 }
 
+# ---- the player's files ----------------------------------------------------
+# DDLC deletes .chr files as part of the story, so those are not repo files at
+# run time: they live in a working copy the player owns (see lib/filesystem.sh).
+# `files` with no argument lists what is still there.
+v_files() {
+    local a=${1:-} b=${2:-}
+    case $a in
+        "")
+            local one out=""
+            for one in $(filesystem_ls); do out+="$one.chr "; done
+            printf 'files: %s\n' "${out:-none}"
+            ;;
+        exists)   filesystem_exists "$b" ;;
+        delete)   filesystem_delete "$b" || warn "files: no such file: $b" ;;
+        restore)  filesystem_restore ;;
+        reset)    filesystem_reset ;;
+        write)    filesystem_write "$b" "${3:-}" || warn "files: cannot write $b" ;;
+        move)     filesystem_move "$b" "${3:-}" || warn "files: cannot move $b" ;;
+        *)        die "files: don't know '$a' (try: files, exists, delete, restore, reset)" ;;
+    esac
+}
+v_resetfiles() { filesystem_restore; }
+
+# read FILE -- show what the file actually is, in the game's own box.  A note
+# that was left as base64 reads as a note; a picture says what it is; a
+# recording plays if there is anything to play it with.
+v_read() {
+    local f=${1:-}
+    [[ -n $f ]] || die "read wants a file"
+    # a bare name means the player's own copy
+    if [[ ! -r $f ]]; then
+        _ddlc_fs_init || true
+        f=$(filesystem_path "${f%.chr}")
+    fi
+    [[ -r $f ]] || { warn "read: no such file: $1"; return 0; }
+    bash "$here/read-chr.sh" --cols "$COLS" --rows "$ROWS" "$f"
+    draw
+}
+
+# A scene can branch on whether a file is still there -- that is the whole point
+# of deleting one.  The rest of the line is another directive, parsed the same
+# way as any other:
+#
+#   files delete sayori
+#   ifnot sayori.chr sayori: It's okay, I remember you.
+#
+v_ifnot() {
+    local f=${1:-}
+    shift || true
+    [[ -n $f ]] || die "ifnot wants a file"
+    filesystem_exists "$f" && return 0
+    _run_line "$*"
+}
+v_ifexists() {
+    local f=${1:-}
+    shift || true
+    [[ -n $f ]] || die "ifexists wants a file"
+    filesystem_exists "$f" || return 0
+    _run_line "$*"
+}
+
 # next FILE  (alias `goto`) -- move on to another scene.  The stage fades to
 # black, the scene file takes over with a clean screen, and the new background
 # fades up: a place in the script to hand over, not a hard cut.
@@ -1675,13 +1746,15 @@ if [[ -t 1 ]]; then
 fi
 
 # ---- run -------------------------------------------------------------------
-ln=0
-while IFS= read -r line || [[ -n $line ]]; do
-    ln=$((ln + 1))
+# One directive.  A function, not a loop body, because a directive can hold
+# another one: `ifnot sayori.chr sayori: It's okay, I remember you.` runs a line
+# when a file is gone, and that line has to be parsed exactly like any other.
+_run_line() {
+    local line=$1
     line=${line%%#*}
     line=${line#"${line%%[![:space:]]*}"}
     line=${line%"${line##*[![:space:]]}"}
-    [[ -z $line ]] && continue
+    [[ -n $line ]] || return 0
     # "natsuki pose HandsOnWaist2: Not like I made it for you!" -- a pose change
     # and her line on one line.  This has to be matched before the plain
     # "name: text" shorthand, or the whole thing would be read as her name.
@@ -1696,7 +1769,7 @@ while IFS= read -r line || [[ -n $line ]]; do
         MOTION_NEXT=""
         [[ $POSE_TAIL == *" "* ]] && MOTION_NEXT=${POSE_TAIL#* }
         v_say "${BASH_REMATCH[1]}: ${BASH_REMATCH[3]}"
-        continue
+        return 0
     fi
     # "sayori pose ori18 hide: Yes!  Let's go~!" -- a pose, the line, and she is
     # gone.  Both forms are read before the plain shorthand, or "sayori hide"
@@ -1705,24 +1778,24 @@ while IFS= read -r line || [[ -n $line ]]; do
         SAY_POSE_NEXT=${BASH_REMATCH[2]}
         SAY_HIDE_NEXT=1
         v_say "${BASH_REMATCH[1]}: ${BASH_REMATCH[3]}"
-        continue
+        return 0
     fi
     if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+hide:[[:space:]]*(.*)$ ]]; then
         SAY_HIDE_NEXT=1
         v_say "${BASH_REMATCH[1]}: ${BASH_REMATCH[2]}"
-        continue
+        return 0
     fi
     if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+pose[[:space:]]+([^:[:space:]]+)$ ]]; then
         v_pose "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
-        continue
+        return 0
     fi
     if [[ $line =~ ^(text|say)[[:space:]]*:[[:space:]]*(.*)$ ]]; then
         v_text "${BASH_REMATCH[2]}"   # "text: foo" is narration, not a speaker
-        continue
+        return 0
     fi
     if [[ $line == *:* && $line != bg* && $line != cast* ]]; then
         v_say "$line"        # "name: text" shorthand
-        continue
+        return 0
     fi
     verb=${line%% *}
     # A script is written by a person.  `Unhide Sayori` and `unhide sayori` mean
@@ -1757,9 +1830,19 @@ while IFS= read -r line || [[ -n $line ]]; do
         unhide)     v_unhide $rest ;;
         pose)       v_pose $rest ;;
         jump)       v_jump $rest ;;
+        files)      v_files $rest ;;
+        ifnot)      v_ifnot $rest ;;
+        ifexists)   v_ifexists $rest ;;
+        read)       v_read $rest ;;
         next|goto)  v_next $rest ;;
         *)        die "line $ln: don't know '$verb' (try --verbs)" ;;
     esac
+}
+
+ln=0
+while IFS= read -r line || [[ -n $line ]]; do
+    ln=$((ln + 1))
+    _run_line "$line"
 done < "$SCENE"
 
 # ---- hand over to the next scene ------------------------------------------

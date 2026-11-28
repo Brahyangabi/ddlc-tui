@@ -1,0 +1,46 @@
+# The player's files: what DDLC does with them, and what it feels like.
+#
+# Run this to see the filesystem layer work end to end:
+#   ./scripts/scene.sh scripts/scenes/files-demo.txt
+#
+# Sayori's file is deleted and the scene carries on without her -- then the
+# branch that only fires when a file is gone.  `files restore` at the end puts
+# her back, so running it twice is not destructive.
+#
+# The files themselves are not in the repo at run time: they are copied into
+# ~/.local/share/ddlc-tui/characters on first run, and a delete there is real.
+
+bg residential
+
+files
+text Four files, and one of them is Sayori.
+
+cast sayori
+sayori: Everyone leaves something behind eventually.
+
+text You open the folder and look at them.
+
+read yuri.chr
+text Yuri left a note.  It is long, and it is not addressed to you exactly, but you read it anyway.
+
+read natsuki.chr
+text Natsuki left a picture, and nothing else.
+
+read sayori.chr
+text Sayori left a recording.  You cannot bring yourself to play it.
+
+files delete sayori
+cast none
+
+text And then there are three.
+
+ifnot sayori.chr text The folder is quieter than it was.
+ifexists sayori.chr text (This should never be shown.)
+
+files
+
+# Putting her back is explicit, not incidental: nothing in the story restores a
+# file on its own, and neither does this -- comment this line out and the delete
+# survives a restart.
+files restore
+text Or four, if you would rather it went that way.
