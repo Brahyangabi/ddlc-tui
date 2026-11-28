@@ -1442,13 +1442,13 @@ v_unveil() {
 v_hide() {
     local who
     local drew=0
+    snapshot_start
     for who in "$@"; do
         [[ -n $who ]] || continue
         who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
         who=${who,,}
         [[ -n ${A_VAR[$who]:-} ]] && drew=1
         T_ALPHA[$who]=0
-        S_ALPHA[$who]=0
         HIDDEN[$who]=1
         [[ ${WHO_SPEAKS:-} == "$who" ]] && WHO_SPEAKS=""
         # the template is what a load restores, and "hidden" is part of it
