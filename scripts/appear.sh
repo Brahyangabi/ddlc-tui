@@ -271,7 +271,7 @@ if [[ -n $BG ]]; then
 fi
 FILES+=("$SPRITE")
 ESC=$'\e'
-cleanup() { printf '%s[0m%s[?25h' "$ESC" "$ESC"; tput cnorm 2>/dev/null || true; }
+cleanup() { printf '%s[0m%s[?25h' "$ESC" "$ESC"; tput cnorm 2>/dev/null || true; return 0; }
 trap cleanup EXIT
 
 # Time in microseconds since the epoch.  EPOCHREALTIME (bash 5) is ~1000x
@@ -319,20 +319,41 @@ STEP_US=$((TOTAL_US / FRAMES))
 STEP_REST=$((TOTAL_US - STEP_US * FRAMES))
 
 MARK=$'\x1e'
-# Frames are staged in a temp file first.  Reading 1MB of lines from a pipe
-# with bash's `read` costs ~400ms in this sandbox, while the same 1MB read from
-# a file costs ~30ms -- and since frames are rendered ahead of time anyway, the
-# staging is free.  (awk must also exit before the first frame can be shown,
-# which a pipe would hide.)
-stage=$(mktemp "${TMPDIR:-/tmp}/ddlc-appear.XXXXXX") || die "cannot create a temp file"
-trap 'rm -f "$stage"; cleanup' EXIT
+
+# ---- render and play, at the same time -------------------------------------
+# Frames used to be rendered to a temp file in full and only then played, so a
+# 24-frame render (387ms with the clubroom) was dead time on a black screen
+# before anything moved.  Now the renderer streams into a fifo and playback
+# starts on frame 1, while frames 2..N are still being computed.
+#
+# The fifo needs a reader holding it open across the gap between one pacer and
+# the next, which is what fd 3 is: a subshell that opens it read-write (so the
+# open itself does not block) and then does nothing but sleep.  Without that,
+# the write end of ff[1] needs handing over as well, or the fifo sees its last
+# writer close and the renderer's next write gets EPIPE.
+# Only one process may hold the write end, and it must hold it until the last
+# frame is written: as soon as the fifo has no writers the next one to open it
+# blocks forever waiting for a reader.
+#
+# So awk gets the fifo as its stdout directly, and hands the pacer a second copy
+# of it (fd 4) which the *shell* then reads.  awk holding fd 4 is what keeps the
+# fifo open for the whole render, even while the pacer is between frames.
+fifo=$(mktemp -u "${TMPDIR:-/tmp}/ddlc-appear.XXXXXX") || die "cannot create a temp file"
+mkfifo "$fifo" || die "cannot create a fifo"
+trap 'rm -f "$fifo"; cleanup' EXIT
 
 LC_ALL=C awk "${COMMON[@]}" -v FRAME0=1 -v FRAME_LAST="$FRAMES" \
     -v PAINT_STAGE=1 -v PAINT_FIRST=1 -v STATIC=1 -v SEP=1 \
-    -f "$here/lib/appear.awk" "${FILES[@]}" > "$stage"
+    -f "$here/lib/appear.awk" "${FILES[@]}" > "$fifo" 4>"$fifo" &
+renderer=$!
+trap 'kill "$renderer" 2>/dev/null || true; rm -f "$fifo"; cleanup' EXIT
+exec 3< "$fifo"          # unblocks once awk has opened its end
 
 # Show one frame per deadline.  A frame is a run of rows ending in a marker
-# line; the marker can share its line with the frame's last row.
+# line; the marker can share its line with the frame's last row.  Frame 1 is the
+# background on its own (the stage), so the screen has something on it as soon
+# as rendering has started rather than staying black until the first sprite
+# frame is ready.
 #
 # The newline that delimits each row is a *file* artefact, not something to
 # write.  It used to be kept and printed, which cost nothing while every row
@@ -341,27 +362,40 @@ LC_ALL=C awk "${COMMON[@]}" -v FRAME0=1 -v FRAME_LAST="$FRAMES" \
 # ones smeared above the sprite (the "Act 2" trail).  Every row carries its own
 # absolute cursor move, so nothing is lost by dropping it.  Stripping the \r
 # too: the tty turns each \n into CRLF on the way in.
-exec 3< "$stage"
 f=0
 buf=""
-while IFS= read -r -u 3 line; do
+while :; do
+    IFS= read -r -u 3 line || break
     if [[ $line == *"$MARK"* ]]; then
         body=${line%%"$MARK"*}
         body=${body%$'\r'}
         [[ -n $body ]] && buf+=$body
-        if ((f == 0)); then now; t0=$NOW; fi   # clock starts at frame one
-        f=$((f + 1))
-        printf '%s' "$buf"
-        buf=""
-        if ((f < FRAMES)); then
-            hold_until $(( t0 + f * STEP_US + f * STEP_REST / FRAMES ))
+        if ((f == 0)); then
+            # The first frame is the stage on its own: it is painted the moment
+            # the background has finished parsing, while the frames after it are
+            # still being rendered.  No sleep: the deadline is "now".
+            printf '%s' "$buf"
+            buf=""
+        else
+            now
+            if ((f == 1)); then t0=$NOW; fi   # clock starts at the real frame 1
+            if ((f > 1)); then
+                hold_until $(( t0 + (f - 1) * STEP_US + (f - 1) * STEP_REST / FRAMES ))
+            fi
+            printf '%s' "$buf"
+            buf=""
         fi
+        f=$((f + 1))
+        # if the renderer is ahead of the clock the read below returns at once;
+        # if it is behind, this is where we wait for it
     else
         line=${line%$'\r'}
         buf+=$line
     fi
 done
+wait "$renderer" 2>/dev/null || true
 exec 3<&-
 
-[[ $HOLD != 0 ]] && sleep "$HOLD"
+# not `[[ ... ]] && sleep`, which exits 1 under set -e when --hold 0
+if [[ $HOLD != 0 ]]; then sleep "$HOLD"; fi
 exit 0

@@ -54,6 +54,13 @@ frame of a 75-cell sprite covers 70 cells), not just the sampling density, and
 the sprite's box is always placed at its settled size so her feet stay on one
 row for the whole animation instead of sinking as she grows.
 
+**Getting going.** The background is painted the moment it has been parsed
+(~140ms), not when the first sprite frame is ready, and that is possible because
+the renderer streams into a fifo while playback runs off the same stream: frame
+1 is on screen at 140ms, frames 2..N follow on the clock, and the remaining
+render happens behind the animation. Rendering everything first and then playing
+it cost 400-500ms of black screen before anything moved.
+
 Speed has two separate knobs: `--speed` multiplies playback (`--speed 2` halves
 the time), and `--duration` says how long the whole appear should take whatever
 the frame count is (`--duration 0.15 -n 12`). Both only change *when* frames are

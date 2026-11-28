@@ -126,8 +126,8 @@ function cellSGR(sy, sx, cf, cb, ca,   o, f, b, a) {
 # Build the stage (background .ans, or the black backdrop) as one block of
 # output.  All state is local: this must not touch y/x/out/cf/cb/ca of the
 # caller.
-function buildstage(   s, y, x, g, out, cf, cb, ca, pad, ymax) {
-    s = ""
+function buildstage(   y, x, g, out, cf, cb, ca, pad, ymax) {
+    STAGECNT = 0
     if (HAS_BG) {
         for (y = 1; y <= H[1]; y++) {
             if (TROWS > 0 && y > TROWS) break      # never write past the
@@ -154,7 +154,7 @@ function buildstage(   s, y, x, g, out, cf, cb, ca, pad, ymax) {
                 }
                 out = out ((g == "") ? " " : g)
             }
-            s = s out ESC "[0m"
+            STAGEROW[++STAGECNT] = out ESC "[0m"
         }
     } else if (!HASKEY) {
         # no background and no keying: give the sprite a black box to stand in,
@@ -168,10 +168,10 @@ function buildstage(   s, y, x, g, out, cf, cb, ca, pad, ymax) {
         ymax = SH + 1
         if (TROWS > 0 && OFFY + ymax > TROWS) ymax = TROWS - OFFY
         for (y = 0; y <= ymax; y++)
-            s = s at(y + OFFY - 1, OFFX) ESC "[48;2;0;0;0m" \
+            STAGEROW[++STAGECNT] = at(y + OFFY - 1, OFFX) ESC "[48;2;0;0;0m" \
                 sprintf("%*s", pad, "") ESC "[0m"
     }
-    return s
+    return STAGECNT
 }
 
 function at(row, col) {
@@ -346,7 +346,15 @@ END {
     # animation (see PAINT_FIRST).  It lives in its own function because it
     # walks the same y/x/out names as the sprite renderer: sharing them here
     # silently corrupted the first sprite row.
-    STAGE = buildstage()
+    buildstage()
+    # Paint the stage now, before a single sprite frame is rendered.  Deferring
+    # it to the emit loop meant the screen stayed black for the whole render
+    # (~400ms with a 197-wide background) with nothing on it but the clear.
+    if (PAINT_STAGE && SEP) {
+        for (y = 1; y <= STAGECNT; y++) printf "%s\n", STAGEROW[y]
+        printf "%s\n", sprintf("%c", 30)
+        fflush()
+    }
 
     # ---- animation curve
     for (f = FRAME0; f <= FRAME_LAST; f++) {
@@ -355,10 +363,6 @@ END {
         e = 1 - (1 - t) * (1 - t)             # ease-out: settles, no snap
         sc = SCALE0 + (SCALE1 - SCALE0) * e
 
-        # the stage belongs to the animation's first frame, not to whichever
-        # frame this run happens to start at (a 10-frame pop-in still needs its
-        # background painted once)
-        FB = (PAINT_STAGE && PAINT_FIRST && f == FRAME0) ? STAGE : ""
 
         # ---- sprite palette, dimmed by this frame's alpha
         for (c = 1; c <= NPAL; c++)
@@ -445,17 +449,20 @@ END {
 
     # ---- emit.  Pacing belongs to the caller: a sleep per frame from in here
     # costs a fork and drifts, and it is the wrong unit for a 4ms frame anyway.
+    #
+    # Everything is written and flushed straight away.  mawk's stdout is block
+    # buffered, so leaving the flush to awk's exit meant the pacer sat waiting
+    # for ~400ms of render before the first row of it could be shown.
     # One line per terminal row, one marker line per frame.  Line-delimited
     # output matters: bash's `read` buffers by newline, but has to read a
     # custom -d delimiter one byte at a time, which turns a 25KB frame into
     # ~25K syscalls and makes fast animations run slow.
     RSCH = sprintf("%c", 30)
     for (f = FRAME0; f <= FRAME_LAST; f++) {
-        # the stage goes first: it is the layer everything else sits on
-        if (PAINT_STAGE && PAINT_FIRST && f == FRAME0) {
-            if (SEP) printf "%s", STAGE
-            else     printf "%s", STAGE
-        }
+        # the stage is already out (see above); --static still emits it here,
+        # in stream order, because there is no pacer to show it early to
+        if (!SEP && PAINT_STAGE && PAINT_FIRST && f == FRAME0)
+            for (y = 1; y <= STAGECNT; y++) printf "%s", STAGEROW[y]
         # Rows are newline-delimited for the pacer (bash reads by newline),
         # but the newline is a transport detail: printing it to a terminal
         # scrolls the screen when a row ends in the bottom-right cell, which
