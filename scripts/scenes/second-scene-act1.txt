@@ -119,3 +119,37 @@ monika: It's great to see you again, <mc>.
 monika pose 3aa jumps
 
 text Monika smiles sweetly.
+
+text We do know each other—well, we rarely talked, but we were in the same class last year.
+
+text Monika was probably the most popular girl in class—smart, beautiful, athletic.
+
+text Basically, completely out of my league.
+
+text So, having her smile at me so genuinely feels a little...
+
+mc: Y-You too, Monika.
+
+hide monika
+
+sayori pose ori24: Come sit down, <mc>! We made room for you at the table, so you can sit next to me or Monika.
+
+sayori: I'll get the cupcakes~
+
+natsuki pose schoola
+
+cast sayori natsuki yuri
+
+natsuki: Hey! I made them, I'll get them!
+
+sayori pose 3a: Sorry, I got a little too excited~
+
+yuri pose yuri2
+
+unhide yuri
+
+yuri: Then, how about I make some tea as well?
+
+cast none
+
+text The girls have a few desks arranged to form a table.

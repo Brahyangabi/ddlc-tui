@@ -1435,14 +1435,12 @@ v_unveil() {
     done
 }
 
-# hide NAME ...    take a character off the stage without silencing her.  This
-# is the offstage voice: Sayori calling from the corridor, or anyone talking
-# from behind a door.  `leave` fades her out; this just removes her at once,
-# because someone out of sight is not something to animate.
+# hide NAME ...    fade a character out without silencing her, preserving her
+# art and position so she can return with `unhide`.
 v_hide() {
     local who
     local drew=0
-    snapshot_start
+    snapshot
     for who in "$@"; do
         [[ -n $who ]] || continue
         who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
