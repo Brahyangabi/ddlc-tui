@@ -2353,8 +2353,13 @@ _run_line() {
         v_say "${BASH_REMATCH[1]}: ${BASH_REMATCH[2]}"
         return 0
     fi
-    if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+pose[[:space:]]+([^:[:space:]]+)$ ]]; then
+    if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+pose[[:space:]]+([^:[:space:]]+)([[:space:]]+([^:[:space:]]+))?$ ]]; then
         v_pose "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+        case "${BASH_REMATCH[4]:-}" in
+            "") ;;
+            jump|jumps|hop) v_jump "${BASH_REMATCH[1]}" ;;
+            *) warn "unknown motion '${BASH_REMATCH[4]}' (try: jumps)" ;;
+        esac
         return 0
     fi
     if [[ $line =~ ^(text|say)[[:space:]]*:[[:space:]]*(.*)$ ]]; then
