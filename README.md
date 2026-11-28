@@ -132,6 +132,19 @@ departures fade out, anyone whose place changed slides.  Positions come from how
 many characters are on screen, the way DDLC lays them out: one centred, two
 left/right, three left/centre/right, four spread.
 
+Names are matched without case: `unhide Sayori` and `unhide sayori` are the same
+instruction, because a script is prose and prose capitalises names.  (This used
+to bite: a capitalised `unhide` quietly found nobody, so the character stayed
+invisible with her name in the plate.)
+
+`bg NAME` moves to another room.  The old art dims out to black and the new one
+lights up from it, 0.7s in all -- `BG_FADE_MS` in `scripts/scene.sh`.  The mix
+is driven by the clock rather than by a frame count: a frame is a full re-render
+of the room, so on a wide terminal a fixed number of frames and a fixed sleep
+adds up to a fade that visibly overruns.  Asking for a background that does not
+exist fades the old one out and leaves a dark stage, with a warning at the end
+of the scene, rather than cutting.
+
 ### Music
 
 `playmusic NN` plays `music/NN*.ogg` -- the number is the key, so `playmusic

@@ -232,6 +232,13 @@ FNR == 1 { FI++ }
 # Palette entries are ids, so mixing means looking both ids up in the palette and
 # packing the blend into the same table.  Only ever called while a background is
 # fading, so it costs nothing on the normal path.
+function mixblack(a, t,   r, g, bl) {
+    r  = int(PR[a] * t + 0.5)
+    g  = int(PG[a] * t + 0.5)
+    bl = int(PB[a] * t + 0.5)
+    return colour(r, g, bl, "f")
+}
+
 function mixid(a, b, t,   r, g, bl) {
     if (!a) a = b
     if (!b) b = a
@@ -274,7 +281,11 @@ END {
                     g = GL[y, x, f]
                     fq = GF[y, x, f]; bq = GB[y, x, f]
                     if (bg_a < 0.999) {
-                        fq = mixid(fq, bq, bg_a)
+                        # Background art carries its colour on both the glyph
+                        # and the cell behind it, so mixing it against the cell
+                        # is a no-op.  The way a background fades is towards
+                        # black: at bg_a 0 the room is gone, at 1 it is itself.
+                        fq = mixblack(fq, bg_a)
                         bq = fq
                     }
                     if (fq != cf) {

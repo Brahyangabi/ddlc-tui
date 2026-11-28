@@ -169,7 +169,12 @@ fi
 # value the current animation started from; the tween walks between them.
 BG=""
 BG_FROM=""          # the background being faded out from, if any
-BG_LAYER=""         # the exact bytes draw() should use for the stage, when set
+BG_LAYER=""         # the exact bytes draw() should use for the stage
+BG_LAYER_SET=0      # ...and whether that empty string means "blank stage".
+                    # During a fade the middle of the transition really is a
+                    # blank layer; without this flag an empty BG_LAYER reads as
+                    # "not set", draw() falls back to the cache, and the old
+                    # room flashes back at the darkest point of the fade.
 declare -A A_VAR=() A_POS=() A_ALPHA=() A_SCALE=()
 # characters taken off stage by `hide`: still able to talk, not drawn
 declare -A HIDDEN=()
@@ -363,7 +368,11 @@ draw() {
     if [[ -n $BG || -n ${BG_FROM:-} ]]; then
         # every row opens with its own cursor move, so the row newlines have to
         # go too: a written newline scrolls the screen (see appear.sh)
-        frame+=${BG_LAYER:-$(tr -d "\036\r\n" < "$_plan.bg")}
+        if (( BG_LAYER_SET )); then
+            frame+=$BG_LAYER
+        else
+            frame+=$(tr -d "\036\r\n" < "$_plan.bg")
+        fi
     fi
     # The plate rows are repainted with the stage *before* the cast is drawn, not
     # after.  They are two rows of background that the characters stand in front
@@ -386,56 +395,88 @@ draw() {
 # the new picture instead of one image being swapped for another.  Done in one
 # pass here rather than in draw(), because it is a transition, not a state.
 _bg_fade() {
-    local to=$1 tmp oldplan
-    tmp=${_plan}.fade
-    oldplan=${_plan}.fadeplan
-    # what is on screen now, in the same layer format draw() would have used
-    if [[ -n $BG && -s $_plan.bg ]]; then
-        BG_LAYER=$(tr -d "\036\r\n" < "$_plan.bg")
-    else
-        BG_LAYER=""
-    fi
-    printf 'bg 1 %s 0\n' "$to" > "$oldplan"
-    LC_ALL=C awk -v PLAN="$oldplan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
-        -f "$here/lib/render.awk" "$oldplan" "$to" > "$tmp" 2>/dev/null || return 1
-    local frames=$FRAMES i t layer
-    (( frames > 0 )) || frames=1
-    for (( i = 1; i <= frames; i++ )); do
-        t=$(awk -v i="$i" -v n="$frames" 'BEGIN{printf "%.6f", i / n}')
-        layer=$BG_LAYER
-        if [[ -n $layer ]]; then
-            layer+=$(tr -d "\036\r\n" < "$tmp")
-        else
-            layer=$(tr -d "\036\r\n" < "$tmp")
-        fi
-        BG_LAYER=$layer
+    local to=$1 plan=$_plan.fadeplan a layer t0 now half_ms
+    [[ -n $BG && $to != "$BG" ]] || return 1
+
+    # A cross-dissolve, done as two halves through black: the old room darkens
+    # out, then the new one lights up.  The renderer can dim a background
+    # towards black by a factor, which is exactly a fade; it cannot blend two
+    # pictures, and an overlap would look like a doubled image anyway.  Going
+    # through black is what DDLC does and it is what the terminal can show.
+    #
+    # Each half runs on a clock rather than a frame count.  A frame is a full
+    # re-render, which on a wide terminal costs more than a sleep does, so a
+    # fixed number of frames with a fixed sleep turns 0.7s of fade into two
+    # seconds of drifting.  Instead the mix is derived from the elapsed time:
+    # whatever frames fit in the budget are the frames you get.
+    half_ms=$(( BG_FADE_MS / 2 ))
+
+    # ---- the old room, out ----------------------------------------------
+    t0=$(now_ms)
+    while :; do
+        now=$(now_ms); local left=$(( half_ms - (now - t0) ))
+        (( left <= 0 )) && break
+        a=$(awk -v l="$left" -v n="$half_ms" 'BEGIN{printf "%.4f", l / n}')
+        printf 'bg 1 %s %s\n' "$BG" "$a" > "$plan"
+        layer=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
+            -f "$here/lib/render.awk" "$plan" "$BG" 2>/dev/null | tr -d "\036\r\n")
+        BG_LAYER=$layer; BG_LAYER_SET=1
         draw
-        (( i < frames )) && sleep "$(awk -v ms="$BG_FADE_MS" -v n="$frames" \
-            'BEGIN{printf "%.3f", ms / 1000 / n}')"
     done
-    BG_LAYER=""
-    rm -f "$tmp" "$oldplan"
+
+    # the moment between: black, and the cache for the old room no longer holds
+    BG_LAYER=""; BG_LAYER_SET=1
+    draw
+
+    # ---- the new room, in ------------------------------------------------
+    # The render of the incoming art is charged to the second half's budget:
+    # it is a full pass over the picture, and paying for it on top of the fade
+    # is what made the whole thing run long.
+    t0=$(now_ms)
+    _bg_render_for "$to"
+    while :; do
+        now=$(now_ms); local left=$(( half_ms - (now - t0) ))
+        (( left <= 0 )) && break
+        a=$(awk -v l="$left" -v n="$half_ms" 'BEGIN{printf "%.4f", 1 - l / n}')
+        printf 'bg 1 %s %s\n' "$to" "$a" > "$plan"
+        layer=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
+            -f "$here/lib/render.awk" "$plan" "$to" 2>/dev/null | tr -d "\036\r\n")
+        BG_LAYER=$layer; BG_LAYER_SET=1
+        draw
+    done
+    BG_LAYER=""; BG_LAYER_SET=0
+    rm -f "$plan"
+    return 0
+}
+
+# Render a background into the cache without making it the current one.  The
+# cache is keyed on $BG, so this borrows it.
+_bg_render_for() {
+    local keep=$BG
+    BG=$1
+    _bg_render
+    BG=$keep
 }
 
 # Fade the stage out where there is nothing to fade *to* -- the next room has no
 # art yet.  Same mix as a cross-fade, run to zero: the picture darkens and is
 # gone, so a missing background reads as a fade rather than a hole.
 _bg_fade_out() {
-    local tmp=${_plan}.fadeout plan=${_plan}.fadeoutplan frames=$FRAMES i a
-    [[ -n $BG && -s $_plan.bg ]] || return 0
-    (( frames > 0 )) || frames=1
-    for (( i = 1; i <= frames; i++ )); do
-        a=$(awk -v i="$i" -v n="$frames" 'BEGIN{printf "%.4f", 1 - i / n}')
+    local plan=${_plan}.fadeoutplan a layer t0 now left
+    [[ -n $BG ]] || return 0
+    t0=$(now_ms)
+    while :; do
+        now=$(now_ms); left=$(( BG_FADE_MS - (now - t0) ))
+        (( left <= 0 )) && break
+        a=$(awk -v l="$left" -v n="$BG_FADE_MS" 'BEGIN{printf "%.4f", l / n}')
         printf 'bg 1 %s %s\n' "$BG" "$a" > "$plan"
-        LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
-            -f "$here/lib/render.awk" "$plan" "$BG" 2>/dev/null | tr -d "\036\r\n" > "$tmp"
-        BG_LAYER=$(cat "$tmp")
+        layer=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
+            -f "$here/lib/render.awk" "$plan" "$BG" 2>/dev/null | tr -d "\036\r\n")
+        BG_LAYER=$layer; BG_LAYER_SET=1
         draw
-        sleep "$(awk -v ms="$BG_FADE_MS" -v n="$frames" \
-            'BEGIN{printf "%.3f", ms / 1000 / n}')"
     done
-    BG_LAYER=""
-    rm -f "$tmp" "$plan"
+    BG_LAYER=""; BG_LAYER_SET=0
+    rm -f "$plan"
 }
 
 # Fade the whole stage (background and cast) through black, repaint, fade back.
@@ -458,6 +499,17 @@ _scene_fade() {
 }
 
 # ---- timing ----------------------------------------------------------------
+# milliseconds, as a plain integer, for a deadline
+now_ms() {
+    local t
+    if [[ -n ${EPOCHREALTIME:-} ]]; then
+        t=${EPOCHREALTIME//[.,]/}          # microseconds, as a plain integer
+        printf '%s\n' "$(( t / 1000 ))"
+    else
+        printf '%s\n' "$(( $(date +%s%N) / 1000000 ))"
+    fi
+}
+
 _now() { if [[ -n ${EPOCHREALTIME:-} ]]; then NOW=${EPOCHREALTIME/./}; else NOW=$(date +%s%6N); fi; }
 _sleep_until() {
     local target=$1 left
@@ -1028,6 +1080,7 @@ v_hide() {
     for who in "$@"; do
         [[ -n $who ]] || continue
         who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
+        who=${who,,}
         [[ -n ${A_VAR[$who]:-} ]] && drew=1
         A_ALPHA[$who]=0
         T_ALPHA[$who]=0
@@ -1046,9 +1099,14 @@ v_unhide() {
     for who in "$@"; do
         [[ -n $who ]] || continue
         who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
+        # Character keys are the sprite folder names, which are lower case.  A
+        # script says `unhide Sayori` as often as `unhide sayori`, and matching
+        # the two is the difference between her coming back and staying gone.
+        who=${who,,}
         [[ -n ${A_VAR[$who]:-} ]] || continue
         unset 'HIDDEN[$who]'
         T_ALPHA[$who]=1
+        T_SCALE[$who]=${T_SCALE[$who]:-$SPEAK_IDLE}
     done
     tween "$APPEAR_MS"
 }
@@ -1382,6 +1440,7 @@ v_pose() {
     # while she is hidden must land on her, not be queued as "for when she walks
     # on".  That queue is for characters who have not been cast at all.
     local who; who=$(ddlc_character_of "$name" 2>/dev/null || printf '%s' "$name")
+    who=${who,,}
     if [[ -n ${A_VAR[$who]:-} ]]; then
         local want=$variant
         [[ $variant == */* ]] || want=$who/$variant
