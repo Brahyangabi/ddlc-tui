@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# ---------------------------------------------------------------------------
+# index.sh -- which .ans files exist, and which character they belong to.
+#
+# Every sprite lives under sprites/<character>/<variant>.ans, so the directory
+# name is the character and the file name is the variant ("3a", "Turnedaway3",
+# "happy"...).  Nothing is hardcoded: adding art is adding a file.
+#
+# Used by scene.sh.  Safe to source more than once.
+# ---------------------------------------------------------------------------
+[[ -n ${_DDLC_INDEX_SOURCED:-} ]] && return 0
+_DDLC_INDEX_SOURCED=1
+
+# DDLC_ROOT is set by whoever sources this; fall back to the repo layout.
+: "${DDLC_ROOT:=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)}"
+
+_SPRITE_DIR=$DDLC_ROOT/sprites
+_BG_DIR=$DDLC_ROOT/bgs
+
+# every variant of a character, one per line: "sayori/3a sayori/3b"
+ddlc_variants() {
+    local c=$1 p
+    [[ -d $_SPRITE_DIR/$c ]] || return 1
+    for p in "$_SPRITE_DIR/$c"/*.ans; do
+        [[ -e $p ]] || continue
+        printf '%s/%s\n' "$c" "$(basename -- "${p%.ans}")"
+    done
+}
+
+# resolve "sayori" or "sayori/3a" or "3a" to a path.  0 = found (in REPLY),
+# 1 = unknown, 2 = ambiguous (REPLY holds the candidates, one per line).
+ddlc_resolve_sprite() {
+    local want=$1 p hits=()
+    [[ -r $want ]] && { REPLY=$want; return 0; }
+    want=${want#"$DDLC_ROOT"/sprites/}
+    want=${want%.ans}
+    while IFS= read -r p; do
+        # "character/variant" exactly, a character, or a bare variant
+        if [[ $p == "$want" || $p == "$want"/* || ${p##*/} == "$want" ]]; then
+            hits+=("$p")
+        fi
+    done < <(_ddlc_all_variants)
+    case ${#hits[@]} in
+        0) return 1 ;;
+        1) REPLY="$_SPRITE_DIR/${hits[0]}.ans"; return 0 ;;
+        *) REPLY=$(printf '%s\n' "${hits[@]}"); return 2 ;;
+    esac
+}
+
+_ddlc_all_variants() {
+    local c p
+    for c in "$_SPRITE_DIR"/*/; do
+        [[ -d $c ]] || continue
+        c=$(basename -- "$c")
+        for p in "$_SPRITE_DIR/$c"/*.ans; do
+            [[ -e $p ]] || continue
+            printf '%s/%s\n' "$c" "$(basename -- "${p%.ans}")"
+        done
+    done
+}
+
+# list every character that has art
+ddlc_characters() {
+    local c
+    for c in "$_SPRITE_DIR"/*/; do
+        [[ -d $c ]] || continue
+        basename -- "$c"
+    done
+}
+
+# the character a resolved path belongs to
+ddlc_character_of() {
+    local p=${1%.ans}
+    p=${p#"$_SPRITE_DIR/"}
+    printf '%s\n' "${p%%/*}"
+}
+
+# resolve a background name: a path, or bgs/<name>
+ddlc_resolve_bg() {
+    local want=$1
+    [[ -r $want ]] && { REPLY=$want; return 0; }
+    want=${want#"$DDLC_ROOT"/bgs/}
+    want=${want%.ans}
+    [[ -r $_BG_DIR/$want.ans ]] && { REPLY=$_BG_DIR/$want.ans; return 0; }
+    return 1
+}
+
+ddlc_backgrounds() {
+    local p
+    for p in "$_BG_DIR"/*.ans; do
+        [[ -e $p ]] || continue
+        basename -- "${p%.ans}"
+    done
+}

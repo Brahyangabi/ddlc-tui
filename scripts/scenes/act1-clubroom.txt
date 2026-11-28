@@ -1,0 +1,8 @@
+bg clubroom
+scale sayori/3a 60%
+cast natsuki sayori/3a
+natsuki: What's your problem?!
+cast sayori/3a natsuki
+sayori: Nothing~ I just find it interesting.
+intrude sayori/3a left
+sayori: Ehehe~ you two are hopeless.

@@ -35,6 +35,37 @@ sprite's footprint, and the little pop-in zoom (`-s`/`-e`) rides on top of it.
 Requirements: a truecolor (24-bit) terminal, `bash` 4+, `awk`, `tput`.
 No Python, no dependencies to install.
 
+## Scenes
+
+`scripts/scene.sh` runs a scene file: dialogue plus staging, no coordinates and
+no frame counts.
+
+```sh
+./scripts/scene.sh scripts/scenes/act1-clubroom.txt
+./scripts/scene.sh --verbs          # everything a scene file can say
+```
+
+```
+bg clubroom
+cast natsuki sayori            # a pair: natsuki left, sayori right
+natsuki: What's your problem?!
+cast sayori natsuki            # they swap sides -- both slide
+sayori: Nothing~ I just find it interesting.
+intrude sayori left            # in from the left, beat, back out
+```
+
+The screen is a *state*: a background plus a set of characters, each with a
+position, a scale and an alpha.  `cast` declares the state and the runtime
+animates the difference between the old one and the new one -- arrivals fade in,
+departures fade out, anyone whose place changed slides.  Positions come from how
+many characters are on screen, the way DDLC lays them out: one centred, two
+left/right, three left/centre/right, four spread.
+
+`scripts/lib/render.awk` is the frame composer: it takes a plan (a background
+plus N sprites with positions, scales and alphas) and draws one composited
+frame.  That is the piece `appear.sh` did not have -- it could only draw one
+sprite -- and it is what makes a scene possible at all.
+
 ## How the appear animation works
 
 In DDLC a character `FadeIn`s and is a touch larger while she has the floor.
