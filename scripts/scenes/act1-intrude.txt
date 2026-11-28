@@ -1,0 +1,18 @@
+# Natsuki and Yuri are arguing; Sayori and Monika peek in from the left.
+# (Only the art we have: natsuki, sayori.  Add yuri/monika art and this runs
+# unchanged -- the cast lines name characters, not files.)
+
+bg clubroom
+scale sayori 60%
+
+cast natsuki sayori
+natsuki: What's your problem?!
+sayori: Nothing~ I just find it interesting.
+
+# she slides in from the left to the nearest spot that fits, stays for a line,
+# then leaves the way she came
+cast natsuki sayori
+text (sayori leans in from the left)
+
+stopintrude sayori left
+sayori: ...nothing. Never mind.

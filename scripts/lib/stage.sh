@@ -25,17 +25,29 @@ _DDLC_SLOT=("${_DDLC_SLOT_DEFAULT[@]}")
 
 # Named positions beyond the four slots, so a cutscene can say something the
 # slot model does not cover without inventing coordinates in the scene file.
+# A named position says where the sprite SITS, not where its left edge happens
+# to be, so the sprite's own width has to come into it: `farright` means her
+# right edge is at the right edge of the screen, and `center` means her middle
+# is.  Arguments: NAME [WIDTH COLS]; without a width it falls back to the left
+# edge, which is only right for the left-hand names.
 ddlc_named_position() {
-    case $1 in
-        farleft)  printf '0.00\n' ;;
-        left)     printf '0.14\n' ;;
-        midleft)  printf '0.33\n' ;;
-        center)   printf '0.50\n' ;;
-        midright) printf '0.67\n' ;;
-        right)    printf '0.86\n' ;;
-        farright) printf '1.00\n' ;;
+    local name=$1 w=${2:-0} c=${3:-0}
+    [[ $c -gt 0 ]] || c=80
+    local out
+    case $name in
+        farleft)  out=0 ;;
+        left)     out=0.10 ;;
+        midleft)  out=0.24 ;;
+        center)   out=$(awk -v w="$w" -v c="$c" 'BEGIN{ printf "%.6f", 0.5 - w / (2 * c) }') ;;
+        # names describe where the character SITS: midright/right place her
+        # body right of centre, farright anchors her right edge to the screen
+        midright) out=$(awk -v w="$w" -v c="$c" 'BEGIN{ printf "%.6f", 0.66 - w / (2 * c) }') ;;
+        right)    out=$(awk -v w="$w" -v c="$c" 'BEGIN{ printf "%.6f", 0.88 - w / (2 * c) }') ;;
+        farright) out=$(awk -v w="$w" -v c="$c" 'BEGIN{ printf "%.6f", 1 - w / c }') ;;
         *) return 1 ;;
     esac
+    REPLY=$out
+    return 0
 }
 
 # Off-screen anchors for enter/exit and intrude: the sprite is parked this far
