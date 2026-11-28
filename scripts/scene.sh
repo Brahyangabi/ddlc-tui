@@ -1020,10 +1020,7 @@ _dlg_text_rows() {
     # typing -- otherwise the previous speaker's name sits over the animation and
     # only disappears when the finished frame is repainted.
     if (( DLG_NO_PLATE )); then
-        for (( row = PLATE_T; row < BOX_T; row++ )); do
-            (( row >= 1 )) || continue
-            out+=$'\e'"[${row};${BOX_L}H"$(_erase_w)
-        done
+        out+=$(_plate_clear_bg)        # background, not blank: no black line
     fi
     for (( row = BOX_T + 1; row < BOX_B; row++ )); do
         i=$(( row - BOX_T ))                     # 1..BODY_H-1
@@ -1055,7 +1052,9 @@ _typewriter() {
     D_WHO=$who; D_TEXT=$text; D_SHOWN=1
     local plate=0 shown_name
     shown_name=$(_real_name "$who")
-    (( ${#shown_name} > 0 )) && plate=$(( $(_cells "$shown_name") + 3 ))
+    # the plate row is "| " + name + " |", which is name+4 wide.  The rule above
+    # it has to be the same width: "+" + dashes + "+".
+    (( ${#shown_name} > 0 )) && plate=$(( $(_cells "$shown_name") + 4 ))
     _box_geom "$plate"
     _dlg_wrap
     DLG_NO_PLATE=$(( plate == 0 ))      # so the typing clears a stale plate
@@ -1273,6 +1272,49 @@ draw_dialogue() {
     _dialogue_frame
 }
 
+# Repaint the plate rows with the background, so a line with no speaker does not
+# leave two blank rules cut across the art.  The stage is already cached as a
+# stream of "cursor move + row" writes, so the right rows are lifted out of it
+# rather than re-rendering the whole background.
+#
+# Printed to stdout; the caller appends it to its frame.
+_plate_clear_bg() {
+    local row r
+    (( PLATE_T >= 1 && BOX_T > PLATE_T )) || return 0
+    if [[ -z $BG || ! -s $_plan.bg ]]; then
+        # no background to restore: blank to the terminal's own colours
+        for (( row = PLATE_T; row < BOX_T; row++ )); do
+            printf '%s[%d;1H%s' "$ESC" "$row" "$(_erase_w)"
+        done
+        return 0
+    fi
+    # One row per READ: the cache writes a cursor move at the start of each row
+    # and its rows are separated by those moves, so a row can be found by its
+    # "[N;1H" marker.  awk keeps the text between two row markers, which is
+    # exactly the row's bytes, and prints only the rows the plate occupies.
+    awk -v lo="$PLATE_T" -v hi="$(( BOX_T - 1 ))" -v esc="$ESC" '
+        BEGIN { row = -1; buf = "" }
+        {
+            n = split($0, seg, esc)
+            if (n == 1 && shared == 0) { shared = 1 }
+            for (k = 2; k <= n; k++) {
+                s = seg[k]
+                h = index(s, "H")
+                if (h == 0) { buf = buf esc s; continue }
+                head = substr(s, 1, h - 1)
+                body = substr(s, h + 1)
+                if (head ~ /^\[[0-9]+;[0-9]+$/) {
+                    split(substr(head, 2), p, ";")
+                    if (row >= lo && row <= hi) printf "%s%s", buf, esc
+                    row = p[1]; buf = esc s
+                } else {
+                    buf = buf esc s
+                }
+            }
+        }
+        END { if (row >= lo && row <= hi) printf "%s", buf }' "$_plan.bg"
+}
+
 # Wrap the current speech into DLG_TOP, applying the fixed height.  Split out of
 # _dialogue_frame so the typewriter can reuse exactly the same layout instead of
 # wrapping the text a second time and disagreeing with itself.
@@ -1325,7 +1367,9 @@ _dialogue_frame() {
 
     local out="" plate=0 shown_name
     shown_name=$(_real_name "$D_WHO")
-    (( ${#shown_name} > 0 )) && plate=$(( $(_cells "$shown_name") + 3 ))
+    # the plate row is "| " + name + " |", which is name+4 wide.  The rule above
+    # it has to be the same width: "+" + dashes + "+".
+    (( ${#shown_name} > 0 )) && plate=$(( $(_cells "$shown_name") + 4 ))
     _box_geom "$plate"
     # no room for a plate above the frame (a very short terminal): drop it
     # rather than push the name into the box or off the screen
@@ -1333,11 +1377,11 @@ _dialogue_frame() {
     # narration has no name, so it must not inherit the last one.  The old plate
     # rows are cleared as part of this frame, not left to be overwritten later.
     if (( plate == 0 )); then
-        local _r
-        for (( _r = PLATE_T; _r < BOX_T; _r++ )); do
-            (( _r >= 1 )) || continue
-            out+=$'\e'"[${_r};${BOX_L}H"$(_erase_w)
-        done
+        # Repaint the *background* across the plate rows instead of erasing them.
+        # Erasing to end of line leaves two blank rows right through the art --
+        # which reads as black lines across the scene.  The background cache is
+        # already on disk, so this is a couple of cursor moves and a copy.
+        _plate_clear_bg
     fi
 
     local -a lines=()
@@ -1364,7 +1408,7 @@ _dialogue_frame() {
         out+=$'\e'"[${PLATE_T};${BOX_L}H"$(_erase_w)
         out+=$'\e'"[${NAME_T};${BOX_L}H"$(_erase_w)
         out+=$'\e'"[${PLATE_T};${BOX_L}H"
-        out+=$BOX_BLACK$BOX_WHITE"+"$(_dash "$PLATE_W")"+"
+        out+=$BOX_BLACK$BOX_WHITE"+"$(_dash $(( PLATE_W - 2 )))"+"
         out+=$'\e'"[${NAME_T};${BOX_L}H"
         out+=$BOX_BLACK$BOX_WHITE"| "$shown_name$BOX_BLACK" |"
     fi
