@@ -1279,8 +1279,17 @@ draw_dialogue() {
 #
 # Printed to stdout; the caller appends it to its frame.
 _plate_clear_bg() {
-    local row r
+    local row
     (( PLATE_T >= 1 && BOX_T > PLATE_T )) || return 0
+    # The cache holds one line per terminal row, each opening with its own
+    # cursor move.  Re-emitting a row means re-emitting its line *minus* the
+    # background's trailing "ESC (SO) newline" (the renderer's "stop scrolling"
+    # marker), because the frame this is spliced into is one flat write with no
+    # line breaks in it.  That marker is two separate bytes -- ESC then SO --
+    # and splitting the line on ESC hides the SO, so it is dropped explicitly
+    # rather than left behind to be glued onto the next escape.  A stray ESC
+    # followed by "[33;1H" is not a cursor move, it is the literal text
+    # "31;1H" printed into the middle of the art.
     if [[ -z $BG || ! -s $_plan.bg ]]; then
         # no background to restore: blank to the terminal's own colours
         for (( row = PLATE_T; row < BOX_T; row++ )); do
@@ -1288,31 +1297,25 @@ _plate_clear_bg() {
         done
         return 0
     fi
-    # One row per READ: the cache writes a cursor move at the start of each row
-    # and its rows are separated by those moves, so a row can be found by its
-    # "[N;1H" marker.  awk keeps the text between two row markers, which is
-    # exactly the row's bytes, and prints only the rows the plate occupies.
-    awk -v lo="$PLATE_T" -v hi="$(( BOX_T - 1 ))" -v esc="$ESC" '
-        BEGIN { row = -1; buf = "" }
-        {
-            n = split($0, seg, esc)
-            if (n == 1 && shared == 0) { shared = 1 }
-            for (k = 2; k <= n; k++) {
-                s = seg[k]
-                h = index(s, "H")
-                if (h == 0) { buf = buf esc s; continue }
-                head = substr(s, 1, h - 1)
-                body = substr(s, h + 1)
-                if (head ~ /^\[[0-9]+;[0-9]+$/) {
-                    split(substr(head, 2), p, ";")
-                    if (row >= lo && row <= hi) printf "%s%s", buf, esc
-                    row = p[1]; buf = esc s
-                } else {
-                    buf = buf esc s
-                }
-            }
-        }
-        END { if (row >= lo && row <= hi) printf "%s", buf }' "$_plan.bg"
+    local esc=$ESC so=$'\016' l h
+    while IFS= read -r l; do
+        [[ -n $l ]] || continue
+        # strip the trailing stop-scrolling marker, if this row has one
+        [[ ${l: -1} == "$so" ]] && l=${l%?}
+        [[ ${l: -1} == "$ESC" ]] && l=${l%?}
+        # take the row number from the line's leading cursor move
+        h=${l%%H*}
+        [[ $h == "$esc["* ]] || continue
+        row=${h#"$esc["}
+        row=${row%%;*}
+        [[ $row =~ ^[0-9]+$ ]] || continue
+        # Drop the pen to the terminal's defaults before the row.  The stage
+        # carries foreground colours only -- it never sets a background -- so
+        # without this the row inherits whatever background the *previous* frame
+        # left behind, which is the plate's black.  That is the black rectangle:
+        # the art was repainted, on top of a black backdrop.
+        (( row >= PLATE_T && row < BOX_T )) && printf '%s[0m%s' "$esc" "$l"
+    done < "$_plan.bg"
 }
 
 # Wrap the current speech into DLG_TOP, applying the fixed height.  Split out of
@@ -1374,15 +1377,14 @@ _dialogue_frame() {
     # no room for a plate above the frame (a very short terminal): drop it
     # rather than push the name into the box or off the screen
     (( plate > 0 && PLATE_T < 1 )) && { plate=0; PLATE_W=0; }
-    # narration has no name, so it must not inherit the last one.  The old plate
-    # rows are cleared as part of this frame, not left to be overwritten later.
-    if (( plate == 0 )); then
-        # Repaint the *background* across the plate rows instead of erasing them.
-        # Erasing to end of line leaves two blank rows right through the art --
-        # which reads as black lines across the scene.  The background cache is
-        # already on disk, so this is a couple of cursor moves and a copy.
-        _plate_clear_bg
-    fi
+    # Repaint the *background* across the plate rows before anything is drawn on
+    # them -- whether or not this line has a name.  Erasing to end of line is
+    # what caused both ends of the trouble: with no name it left two blank rows
+    # right through the art (reads as black lines), and with a name it left a
+    # blank stretch to the right of the plate (reads as a black rectangle).  The
+    # background cache is already on disk, so this is two cursor moves and a
+    # copy, and the plate then sits on the art instead of on a hole.
+    _plate_clear_bg
 
     local -a lines=()
     if (( ${#DLG_OVERRIDE[@]} > 0 )); then
@@ -1402,11 +1404,9 @@ _dialogue_frame() {
     # width in black, which painted a black bar across the background for the
     # whole rest of the row.
     if (( plate > 0 )); then
-        # Erase first, in the *terminal's* colours, then draw the plate over it.
-        # Erasing afterwards would run with the plate's black background still
-        # active and fill the rest of the row with black -- that is the bar.
-        out+=$'\e'"[${PLATE_T};${BOX_L}H"$(_erase_w)
-        out+=$'\e'"[${NAME_T};${BOX_L}H"$(_erase_w)
+        # The rows were just repainted with the background above, so the plate is
+        # drawn straight over them.  Only its own cells turn black; the rest of
+        # the row keeps the art.
         out+=$'\e'"[${PLATE_T};${BOX_L}H"
         out+=$BOX_BLACK$BOX_WHITE"+"$(_dash $(( PLATE_W - 2 )))"+"
         out+=$'\e'"[${NAME_T};${BOX_L}H"
