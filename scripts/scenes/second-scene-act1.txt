@@ -1,15 +1,54 @@
-# Act 1, second scene.  The Literature Club, at last -- and the door swinging
-# open on whoever is inside.
+# Act 1, the clubroom.  Sayori introduces the new member.
 #
-# A placeholder: the clubroom background is real, the cast is not written yet.
-# first-scene-act1.txt hands over to this file with `next`.
+# Work in progress: written up to Monika's entrance.  The unfinished end is not
+# a problem -- the runtime stops at the last line that is there.
+#
+# Speakers are named the way the protagonist knows them, which is not the way
+# the art is named.  `<yuri>` after a display name says which character is
+# speaking: the plate shows "Girl 1", the pose, the scale when she talks and the
+# save file all go by yuri.
 
 bg clubroom
-playmusic 1.05
 
-text A warm, faintly-sweet smell drifts out of the open door.
+cast none
 
-text I take a breath and step inside.
+# 1.00 is the clubroom version, which was never on the OST
+playmusic 1.00
 
-cast sayori
-sayori: Everyone, this is the new member I was telling you about!
+# The pose goes down before she is on screen, so she walks on in it instead of
+# arriving in the default art and changing a beat later.
+sayori pose ori1
+
+intrude sayori
+
+sayori pose ori1
+
+sayori: Everyone! The new member is here~!
+
+mc: I told you, don't call me a 'new member—'
+
+stopintrude sayori
+
+text Eh? I glance around the room.
+
+yuri pose yuri2
+
+cast yuri
+
+Girl 1<yuri> pose yuri2: Welcome to the Literature Club. It's a pleasure meeting you.
+
+Girl 1: Sayori always says nice things about you.
+
+natsuki pose y14
+
+cast natsuki yuri
+
+Girl 2<natsuki> pose y14: Seriously? You brought a boy?
+
+Girl 2: Way to kill the atmosphere.
+
+monika pose mon11
+
+cast monika natsuki yuri
+
+Girl 3<monika> pose mon11: Ah, <mc>! What a nice surprise!

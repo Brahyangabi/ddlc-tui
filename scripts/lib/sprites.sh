@@ -91,6 +91,44 @@ ddlc_characters() {
     done
 }
 
+# A speaker in a script is not always named: DDLC calls Yuri "Girl 1" until the
+# protagonist learns her name, and a scene has to say which character that is
+# without the display name leaking into the art lookup or the plate.
+#
+#   Girl 1<yuri> pose yuri2: Welcome to the Literature Club.
+#
+# The part before '<' is what the plate shows and what the dialogue box is
+# labelled with; the part inside the angle brackets is the character.  A scene
+# registers the pair once, with an `alias` directive, and every line after that
+# can use the display name:
+#
+#   alias Girl 1 yuri
+#
+# Safe to call with anything: a name with no alias is its own character, so
+# `sayori` and `Sayori` keep working.
+declare -A DDLC_ALIAS=()
+
+# ddlc_alias SET DISPLAY CHARACTER
+ddlc_alias_set() {
+    local display=${1-} who=${2-}
+    [[ -n $display && -n $who ]] || return 1
+    DDLC_ALIAS[$display]=${who,,}
+    return 0
+}
+
+# ddlc_alias_of NAME -> the character, resolved through the alias table first.
+ddlc_alias_of() {
+    local n=${1-}
+    [[ -n $n ]] || { printf '%s\n' ""; return 0; }
+    if [[ -n ${DDLC_ALIAS[$n]:-} ]]; then printf '%s\n' "${DDLC_ALIAS[$n]}"; return 0; fi
+    # case-insensitive fallback, the same way character names are matched
+    local k
+    for k in "${!DDLC_ALIAS[@]}"; do
+        [[ ${k,,} == "${n,,}" ]] && { printf '%s\n' "${DDLC_ALIAS[$k]}"; return 0; }
+    done
+    printf '%s\n' "$n"
+}
+
 # the character a resolved path belongs to
 ddlc_character_of() {
     local p=${1%.ans}
