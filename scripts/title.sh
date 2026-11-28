@@ -455,7 +455,15 @@ while :; do
             ;;
         *) : ;;
     esac
-    if (( DRAWN_SEL != SEL )); then _paint_menu; DRAWN_SEL=$SEL; fi
+    # The click belongs to *moving* between entries, not to choosing one, so it
+    # sits on the redraw rather than on the space/enter handler.  It also means
+    # a press at the top or bottom of the list is silent: the selection did not
+    # move, so there is nothing to hear.
+    if (( DRAWN_SEL != SEL )); then
+        (( SEL >= 0 )) && music_sfx select1
+        _paint_menu
+        DRAWN_SEL=$SEL
+    fi
 done
 
 exit 0

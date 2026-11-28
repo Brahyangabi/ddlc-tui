@@ -93,6 +93,15 @@ scene.sh vocabulary -- a scene file is one directive per line
                           Anything already playing fades out first, then the
                           new track starts without a fade-in.  It loops.
   stopmusic               stop the music dead, no fade
+  veil CHAR ...           she speaks as ??? until introduced.  Put this at the
+                          top of the scene (or before she first talks).
+  unveil CHAR ...         show her real name in the dialogue box from here on
+  pose CHAR POSE          swap her art in place, without moving her.  POSE is a
+                          file in her sprite folder.  Also writable inline:
+                            natsuki pose HandsOnWaist2
+                            natsuki pose HandsOnWaist2: It's not like I made
+                          the second one changes pose and says the line in the
+                          same breath, which is how DDLC does it.
   (the player is `mc: ...`; scene.sh --player NAME sets what the box shows)
   clear                   empty the screen (characters leave)
   allhide                 clear characters but keep the background
@@ -711,12 +720,47 @@ _wait_key() {
 
 # _real_name NAME -> what to print in the name plate.  "mc"/"me"/"player" is the
 # player, who has no sprite and no fixed name.
+# Names can be hidden: DDLC shows "???" until someone is introduced, which is
+# most of the first act.  Hidden is opt-in -- a scene that never says `veil`
+# behaves exactly as it always did -- and `veil` marks a character hidden from
+# the start, because the introduction has not happened yet.
+declare -A UNVEILED=()
+REVEAL="???"
+
 _real_name() {
     local who=${1-}
     case ${who,,} in
-        mc|me|player|"${PLAYER_NAME,,}") printf '%s' "$PLAYER_NAME" ;;
-        *) printf '%s' "$who" ;;
+        mc|me|player|"${PLAYER_NAME,,}") printf '%s' "$PLAYER_NAME"; return 0 ;;
     esac
+    # A character with a hidden name speaks as ???.  Narration and anything
+    # that is not a character keeps whatever it was given.
+    if [[ -n $who && ${UNVEILED[${who,,}]:-} == hidden ]]; then
+        printf '%s' "$REVEAL"
+        return 0
+    fi
+    printf '%s' "$who"
+}
+
+_is_character() {
+    local who=${1,,}
+    [[ -d $_SPRITE_DIR/$who ]]
+}
+
+# veil NAME ...    hide the name again (used before an introduction)
+# unveil NAME ...  show the real name from here on
+v_veil() {
+    local who
+    for who in "$@"; do
+        [[ -n $who ]] || continue
+        UNVEILED[${who,,}]=hidden
+    done
+}
+v_unveil() {
+    local who
+    for who in "$@"; do
+        [[ -n $who ]] || continue
+        UNVEILED[${who,,}]=shown
+    done
 }
 
 # _speaker NAME -- resize the cast for who is talking: she steps up to full size,
@@ -764,6 +808,28 @@ v_playmusic() {
 }
 v_stopmusic() {
     music_stop
+}
+
+# ---- poses ------------------------------------------------------------------
+# A character's art is a set of variants, so a "pose" is just swapping which
+# variant is in the slot.  `cast natsuki` puts whatever natsuki/ resolves to on
+# screen; `pose natsuki HandsOnWaist2` swaps her art without her moving.
+#
+# The swap keeps her position, her alpha and her scale: only the picture
+# changes.  If she is on screen it is a redraw, not a re-entrance.
+v_pose() {
+    local name=${1:-} variant=${2:-}
+    [[ -n $name && -n $variant ]] || die "pose wants CHAR POSE, like: pose natsuki HandsOnWaist2"
+    on_screen "$name" || die "pose: $name is not on screen"
+    # let the resolver accept a bare pose name as well as character/pose
+    local want=$variant
+    [[ $variant == */* ]] || want=$name/$variant
+    ddlc_resolve_sprite "$want" || {
+        (( $? == 2 )) && die "pose: '$want' is ambiguous: $(printf '%s ' $REPLY)"
+        die "pose: no art called '$variant' for $name"
+    }
+    A_VAR[$name]=$REPLY
+    draw
 }
 
 v_pause() {
@@ -1012,6 +1078,18 @@ while IFS= read -r line || [[ -n $line ]]; do
     line=${line#"${line%%[![:space:]]*}"}
     line=${line%"${line##*[![:space:]]}"}
     [[ -z $line ]] && continue
+    # "natsuki pose HandsOnWaist2: Not like I made it for you!" -- a pose change
+    # and her line on one line.  This has to be matched before the plain
+    # "name: text" shorthand, or the whole thing would be read as her name.
+    if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+pose[[:space:]]+([^:]+):[[:space:]]*(.*)$ ]]; then
+        v_pose "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+        v_say "${BASH_REMATCH[1]}: ${BASH_REMATCH[3]}"
+        continue
+    fi
+    if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+pose[[:space:]]+([^:[:space:]]+)$ ]]; then
+        v_pose "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+        continue
+    fi
     if [[ $line == *:* && $line != bg* && $line != cast* ]]; then
         v_say "$line"        # "name: text" shorthand
         continue
@@ -1039,6 +1117,9 @@ while IFS= read -r line || [[ -n $line ]]; do
         scale)    v_scale $rest ;;
         playmusic)  v_playmusic $rest ;;
         stopmusic)  v_stopmusic ;;
+        unveil)     v_unveil $rest ;;
+        veil)       v_veil $rest ;;
+        pose)       v_pose $rest ;;
         *)        die "line $ln: don't know '$verb' (try --verbs)" ;;
     esac
 done < "$SCENE"

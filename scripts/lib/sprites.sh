@@ -43,8 +43,31 @@ ddlc_resolve_sprite() {
     case ${#hits[@]} in
         0) return 1 ;;
         1) REPLY="$_SPRITE_DIR/${hits[0]}.ans"; return 0 ;;
-        *) REPLY=$(printf '%s\n' "${hits[@]}"); return 2 ;;
     esac
+    # Several poses of one character: a bare `cast natsuki` must still work.
+    # The default is, in order, art named after the character, then a file
+    # called default.ans, then the first one alphabetically -- deterministic, so
+    # a scene never depends on readdir order.  To choose deliberately, drop a
+    # default.ans in the folder (a copy or a symlink to the pose you want).
+    local c=${want%%/*} d p
+    if [[ $want != */* ]]; then
+        for d in "" "/default" "/a" "/1a"; do
+            for p in "${hits[@]}"; do
+                [[ $p == "$c$d" ]] && { REPLY="$_SPRITE_DIR/${p}.ans"; return 0; }
+            done
+        done
+        # every hit is under the one character, so any of them is *a* default
+        local all_same=1
+        for p in "${hits[@]}"; do
+            [[ ${p%%/*} == "$c" ]] || all_same=0
+        done
+        if (( all_same )); then
+            REPLY="$_SPRITE_DIR/$(printf '%s\n' "${hits[@]}" | sort | head -1).ans"
+            return 0
+        fi
+    fi
+    REPLY=$(printf '%s\n' "${hits[@]}")
+    return 2
 }
 
 _ddlc_all_variants() {

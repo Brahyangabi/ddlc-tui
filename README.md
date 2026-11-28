@@ -72,6 +72,10 @@ and asks before taking the screen over:
 
 Answering no leaves the shell untouched.
 
+Every move between menu entries plays `sfx/select1.ogg`.  Choosing an entry does
+not -- the click belongs to moving, not to confirming -- and pressing up at the
+top or down at the bottom is silent too, because the selection did not move.
+
 The title theme (`music/1.01 ...`) starts with the art.  Choosing New Game fades
 it out over a second, then the scene takes over -- the scene decides what plays
 next, so a scene with no `playmusic` in it opens in silence.
@@ -87,8 +91,7 @@ line written as `mc: ...` in a scene shows it in the name plate:
 browser launcher exists (`xdg-open`, `open`, `sensible-browser`, `x-www-browser`).
 If none of them work, Help turns red instead of failing silently.
 
-**Load Game**, **Settings** and **Close** do what they say for now: nothing, and
-leave the game.
+**Load Game** and **Settings** do nothing yet.  **Close** leaves the game.
 
 ## Scenes
 
@@ -133,6 +136,38 @@ decoration.  Tracks loop forever.
 The fade length is one second; `DDLC_MUSIC_FADE` takes milliseconds if a scene
 wants it longer or shorter.  Sound is optional throughout: with no `mpv`, or no
 `music/` folder, the game runs silently and says so once.
+
+### Poses and names
+
+Art lives in `sprites/<character>/<pose>.ans`, so a pose is just another file.
+`cast natsuki` uses her default pose; `pose` swaps her art in place without
+moving her, and can carry her line at the same time:
+
+```
+cast natsuki sayori
+natsuki: I'm normal.
+natsuki pose HandsOnWaist2
+natsuki pose HandsOnWaist2: It's not like I made it for you!
+```
+
+The last one changes the pose and says the line in the same breath, the way DDLC
+does.  A character with several poses still resolves by name; the default is a
+file called `default.ans` if there is one, else the first alphabetically.  To
+decide deliberately, symlink `default.ans` to the pose you want.
+
+Names can be hidden, which is how DDLC keeps everyone anonymous through the
+first act:
+
+```
+veil sayori natsuki        # they speak as ??? until introduced
+cast natsuki sayori
+natsuki: Who are you?
+sayori: Ehehe~
+unveil sayori              # her real name from here on
+```
+
+Hiding is opt-in: a scene that never says `veil` shows real names exactly as
+before.
 
 ### The dialogue box
 

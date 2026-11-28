@@ -17,6 +17,7 @@
 # Called by scripts/title.sh and scripts/scene.sh -- not meant to be run alone.
 
 MUSIC_DIR=${DDLC_MUSIC_DIR:-$DDLC_ROOT/music}
+SND_DIR=${DDLC_SFX_DIR:-$DDLC_ROOT/sfx}
 # how long a replaced track takes to disappear.  Override with DDLC_MUSIC_FADE
 # (in milliseconds).
 MUSIC_FADE=${DDLC_MUSIC_FADE:-1000}
@@ -221,6 +222,35 @@ music_stop() {
     _music_send '{"command":["stop"]}'
     _music_set_vol 100
     MUSIC_NOW=""
+}
+
+# ---- sound effects ----------------------------------------------------------
+# One-shot sounds ride the same player process.  A cue must not block, and it
+# must not leave the music silent afterwards, so it is a short command list with
+# no shell waiting on it:
+#
+#   pause the track, set the volume, load the cue with append-play (which, with
+#   the track paused, starts it now), move the paused track to the end of the
+#   playlist, and drop the track's original slot.
+#
+# The order matters.  append-play only starts playback when nothing is playing
+# (mpv docs, loadfile <append-play>), so the pause has to happen first; and the
+# track has to go to the *end*, or it would come back before the cue.  When the
+# cue ends the track resumes on its own -- no end-file hook needed, which is
+# good, because one would cost a listener process per cue.
+#
+#   music_sfx select1       play sfx/select1.ogg
+music_sfx() {
+    local name=${1:-} path=""
+    [[ -n $name ]] || return 0
+    [[ -n $MUSIC_PID ]] || return 0     # silent setup: never start a player for this
+    path=$SND_DIR/${name%.ogg}.ogg
+    [[ -r $path ]] || return 0
+    _music_send "{\"command\":[\"set_property\",\"pause\",true]}"
+    _music_set_vol 100
+    _music_send "{\"command\":[\"loadfile\",\"$path\",\"append-play\"]}"
+    _music_send '{"command":["playlist-move","1","2"]}'
+    _music_send '{"command":["playlist-remove","0"]}'
 }
 
 # Close the player.  Called from every cleanup path -- an orphaned mpv keeps
