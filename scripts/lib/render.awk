@@ -78,20 +78,28 @@ function clampb(v) {
     return v
 }
 
-function qid(id) {
-    local _;
+function qid(id,   key, v) {
     if (QSTEP <= 1) return id
     if (id == 0) return 0
     if (id in QMAP) return QMAP[id]
-    _ = int(PR[id] / QSTEP + 0.5) "," int(PG[id] / QSTEP + 0.5) "," int(PB[id] / QSTEP + 0.5)
-    if (_ in QBACK) { QMAP[id] = QBACK[_]; return QMAP[id] }
-    qn++
-    PR[qn] = clampb(int(PR[id] / QSTEP + 0.5) * QSTEP)
-    PG[qn] = clampb(int(PG[id] / QSTEP + 0.5) * QSTEP)
-    PB[qn] = clampb(int(PB[id] / QSTEP + 0.5) * QSTEP)
-    QBACK[_] = qn
-    QMAP[id] = qn
-    return qn
+    # Quantised colours are *new* slots appended after the real palette, which is
+    # final by the time anything is drawn.  Reserving them in BEGIN was a bug:
+    # npal is still 0 while the art is being read, so the first quantised colour
+    # landed on slot 1 -- the key-colour black -- and every transparent pixel
+    # came back as that colour.
+    if (!qbase) qbase = NPAL
+    key = int(PR[id] / QSTEP + 0.5) "," int(PG[id] / QSTEP + 0.5) "," int(PB[id] / QSTEP + 0.5)
+    if (key in QBACK) { QMAP[id] = QBACK[key]; return QBACK[key] }
+    # qnext has to persist between calls.  Recomputing it from qbase each time
+    # made every new colour overwrite the same slot, so the whole cast drew in
+    # whichever colour happened to be written last.
+    v = ++qnext
+    PR[v] = clampb(int(PR[id] / QSTEP + 0.5) * QSTEP)
+    PG[v] = clampb(int(PG[id] / QSTEP + 0.5) * QSTEP)
+    PB[v] = clampb(int(PB[id] / QSTEP + 0.5) * QSTEP)
+    QBACK[key] = v
+    QMAP[id] = v
+    return v
 }
 
 function at(row, col) {
@@ -207,7 +215,7 @@ BEGIN {
     HASKEY = HASKEY + 0
     NOBG = NOBG + 0
     QSTEP = QSTEP + 0; if (QSTEP < 1) QSTEP = 1
-    qn = NPAL
+    qbase = 0; qnext = 0
     KEYFLOOD = KEYFLOOD + 0
     KEYR = KEYR + 0; KEYG = KEYG + 0; KEYB = KEYB + 0
     DY[0] = -1; DX[0] = 0; DY[1] = 1; DX[1] = 0

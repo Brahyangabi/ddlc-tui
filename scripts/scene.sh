@@ -217,10 +217,6 @@ draw() {
     files=()
     if [[ -n $BG ]]; then
         _bg_render
-        # Replay the cached background, then overdraw the characters on top.
-        # One read of the whole file with tr beats a bash loop over every row:
-        # strips the record separator and the CRs in one pass.
-        tr -d "\036\r" < "$_plan.bg"
     fi
     # left to right, so the rightmost character overlaps the one behind her
     local order
@@ -263,18 +259,25 @@ draw() {
         i=$(( i + 1 ))
         printf 'sp %d %s %s %s %s %s\n' "$i" "$name" "$x" "$y" "$sc" "$a_" >> "$plan"
     done <<< "$placelist"
-    (( ${#files[@]} )) || { draw_dialogue; return 0; }
-    LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" -v NOBG=1 \
-        -v HASKEY=1 -v KEYFLOOD=1 -v KEYR=0 -v KEYG=0 -v KEYB=0 -v QSTEP="$QSTEP" \
-        -f "$here/lib/render.awk" "$plan" "${files[@]}" |
-        while IFS= read -r line; do
-            [[ $line == $'\x1e' ]] && continue
-            line=${line%$'\r'}
-            # no newline: every row opens with its own cursor move, and a
-            # written newline scrolls the screen (see appear.sh)
-            printf '%s' "$line"
-        done
-    draw_dialogue          # the box lives over the scene, not in it
+    # Build the whole frame in a buffer and write it once.  When the layers are
+    # written as separate chunks the terminal paints them in that order: the
+    # characters land over last frame's box, then the box is repainted over
+    # them, and the eye sees it flicker.  One write means one repaint.
+    local frame=""
+    if [[ -n $BG ]]; then
+        # every row opens with its own cursor move, so the row newlines have to
+        # go too: a written newline scrolls the screen (see appear.sh)
+        frame+=$(tr -d "\036\r\n" < "$_plan.bg")
+    fi
+    if (( ${#files[@]} )); then
+        local slines=""
+        slines=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" -v NOBG=1 \
+            -v HASKEY=1 -v KEYFLOOD=1 -v KEYR=0 -v KEYG=0 -v KEYB=0 -v QSTEP="$QSTEP" \
+            -f "$here/lib/render.awk" "$plan" "${files[@]}" | tr -d "\036\r\n")
+        frame+=$slines
+    fi
+    frame+=$(_dialogue_frame)   # the box lives over the scene, not in it
+    printf '%s' "$frame"
 }
 
 # ---- timing ----------------------------------------------------------------
@@ -871,8 +874,17 @@ _box_geom() {
 # does not wipe the dialogue.
 draw_dialogue() {
     if (( $# > 0 )); then D_WHO=${1-}; D_TEXT=${2-}; D_SHOWN=1; fi
+    _dialogue_frame
+}
+
+# the box as a string, for callers that are assembling a frame
+_dialogue_frame() {
     (( D_SHOWN )) || return 0
     (( ROWS >= 10 && COLS >= 24 )) || return 0
+    # The box has to be in every frame: each frame repaints the background
+    # underneath it, so anything skipped here shows last frame's stage through
+    # the hole.  What stops it flickering is that the box is part of the same
+    # single write as everything else, not that it is skipped.
 
     local plate=0 shown_name
     shown_name=$(_real_name "$D_WHO")
