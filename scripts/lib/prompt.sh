@@ -178,17 +178,22 @@ _prompt_key() {
         ' ')     REPLY=space ;;
         $'\n'|$'\r') REPLY=enter ;;
         $'\e')
-            # a bare escape is a cancel; escape plus [ plus a letter is an arrow
+            # A bare escape is a cancel; escape, a bracket *or an O*, and a
+            # letter is an arrow.  Both introducers are real: terminals in
+            # application cursor keys mode send ESC O B for down, and a reader
+            # that only knows ESC [ treats that as "escape" -- or, worse,
+            # swallows the arrow and does nothing.
             if read -r -s -n1 -t 0.05 k2 < /dev/tty; then :; else REPLY=escape; return 0; fi
-            if [[ $k2 == '[' ]]; then
-                if read -r -s -n1 -t 0.05 k3 < /dev/tty; then :; else REPLY=other; return 0; fi
-                case $k3 in
-                    A) REPLY=up ;; B) REPLY=down ;; C) REPLY=right ;; D) REPLY=left ;;
-                    *) REPLY=other ;;
-                esac
-            else
-                REPLY=escape
-            fi
+            case $k2 in
+                '['|O)
+                    if read -r -s -n1 -t 0.05 k3 < /dev/tty; then :; else REPLY=other; return 0; fi
+                    case $k3 in
+                        A) REPLY=up ;; B) REPLY=down ;; C) REPLY=right ;; D) REPLY=left ;;
+                        *) REPLY=other ;;
+                    esac
+                    ;;
+                *) REPLY=escape ;;
+            esac
             ;;
         q|Q)     REPLY=escape ;;
         *)       REPLY="char:$k" ;;

@@ -1053,6 +1053,38 @@ _tty_restore() {
 
 # _wait_key -- block until space or enter.  Any other key is ignored, so a
 # stray keystroke cannot skip a line; escape or q leaves the scene.
+# ---- reading an arrow key ---------------------------------------------------
+# An arrow is not one keypress: it is ESC, then '[' and a letter, and on some
+# terminals ESC, 'O' and a letter (SS3 -- what a terminal in "application cursor
+# keys" mode sends, and what a lot of terminals send for arrows on the first and
+# last row of the screen).  A key reader that only knows the CSI form reads the
+# bare ESC as "the player wants to leave" and exits the game.
+#
+# read_arrow -> REPLY is up, down, right, left, or empty when the bytes were not
+# an arrow at all.  Nothing here decides that a key means quit: that is the
+# caller's business, and a reader that quits on its own is how an arrow key
+# closed the program.
+read_arrow() {
+    REPLY=""
+    local k2 k3
+    # No second byte within this window means a bare ESC, not an arrow.  Short,
+    # because a person pressing ESC wants out and should not feel a lag.
+    read -r -s -n1 -t 0.05 k2 < /dev/tty || return 1
+    case $k2 in
+        '['|O) : ;;
+        *) return 1 ;;                 # ESC and something else: not an arrow
+    esac
+    read -r -s -n1 -t 0.05 k3 < /dev/tty || return 1
+    case $k3 in
+        A) REPLY=up ;;
+        B) REPLY=down ;;
+        C) REPLY=right ;;
+        D) REPLY=left ;;
+        *) return 1 ;;                 # ESC [ 2 ~ and friends: not an arrow
+    esac
+    return 0
+}
+
 _wait_key() {
     (( WAIT )) || return 0
     # a replay is not a read-through: it does not wait for keys
@@ -1078,22 +1110,23 @@ _wait_key() {
             q|Q) _tty_restore; exit 0 ;;
             s|S) _prompt_save ; continue ;;
             l|L) _handle_load ; continue ;;
-            # The down arrow opens the button strip: it is the same "reach the
-            # controls below the text" move the slot picker uses between its
-            # field and its buttons.  This has to come BEFORE the escape case:
-            # an arrow key arrives as ESC [ B, so matching the bare ESC first
-            # meant the down arrow quit the game.
+            # Any arrow opens the button strip.  Down is the one that reads as
+            # "go to the controls below the text", but a player who presses
+            # right, or up, or left is reaching for the buttons too, and the
+            # strip is where those keys do their work.  Only a key that is not
+            # an arrow at all gets as far as the escape case below.
             $'\e')
-                # an arrow is ESC [ A-D; anything else after a lone ESC is the
-                # player asking to leave, as it always was
-                if read -r -s -n1 -t 0.05 k2 < /dev/tty && [[ $k2 == '[' ]]; then
-                    if read -r -s -n1 -t 0.05 k3 < /dev/tty; then
-                        case $k3 in
-                            B) _button_menu ; _repaint_frame; continue ;;
-                            *) : ;;
-                        esac
-                    fi
+                if read_arrow; then
+                    case $REPLY in
+                        down|right) BUTTON_SEL=0 ;;
+                        left)       BUTTON_SEL=2 ;;
+                        up)         BUTTON_SEL=0 ;;
+                    esac
+                    _button_menu
+                    _repaint_frame
+                    continue
                 fi
+                # a bare escape is still "leave", as it always was
                 _tty_restore; exit 0 ;;
             *) : ;;   # anything else: keep waiting
         esac
@@ -1235,7 +1268,14 @@ _button_menu() {
         printf '%s' "$out"
         _prompt_key
         case $REPLY in
-            escape|up) break ;;
+            # Escape closes the strip; up does not.  Closing on up made the very
+            # first key a player presses after opening the strip (often up, to
+            # see what is there) look like the buttons refusing to work.
+            escape) break ;;
+            up)
+                if (( BUTTON_SEL != 0 )); then music_sfx select1; fi
+                BUTTON_SEL=0
+                ;;
             # Same click as the title menu, on the same rule: the sound is for
             # moving, so a press at either end of the strip is silent.
             left)

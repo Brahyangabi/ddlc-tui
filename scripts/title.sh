@@ -282,15 +282,18 @@ _key() {
             # arrow
             # NB: never read inside `if ! cmd` -- $? is then the negated status
             if read -r -s -n1 -t 0.05 k2 < /dev/tty; then :; else REPLY=quit; return 0; fi
-            if [[ $k2 == '[' ]]; then
-                if read -r -s -n1 -t 0.05 k3 < /dev/tty; then :; else REPLY=other; return 0; fi
-                case $k3 in
-                    A) REPLY=up ;; B) REPLY=down ;; C) REPLY=right ;; D) REPLY=left ;;
-                    *) REPLY=other ;;
-                esac
-            else
-                REPLY=quit
-            fi
+            # ESC [ B and ESC O B are both "down": application cursor keys mode
+            # is a terminal setting, not a bug in the player's keyboard.
+            case $k2 in
+                '['|O)
+                    if read -r -s -n1 -t 0.05 k3 < /dev/tty; then :; else REPLY=other; return 0; fi
+                    case $k3 in
+                        A) REPLY=up ;; B) REPLY=down ;; C) REPLY=right ;; D) REPLY=left ;;
+                        *) REPLY=other ;;
+                    esac
+                    ;;
+                *) REPLY=quit ;;
+            esac
             return 0 ;;
         $'\n'|$'\r') REPLY=enter; return 0 ;;
         *) REPLY="char:$k"; return 0 ;;
