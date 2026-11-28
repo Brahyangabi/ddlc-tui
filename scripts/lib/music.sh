@@ -53,17 +53,17 @@ _music_pick_sender() {
     return 1
 }
 
-# One JSON command to the player.  Errors are swallowed: a soundtrack that
+# One JSON command to a player socket.  Errors are swallowed: a soundtrack that
 # cannot talk to its player must not take the game down with it.
-_music_send() {
-    local cmd=$1
-    [[ -n $MUSIC_SOCK && -S $MUSIC_SOCK ]] || return 0
+_sock_send() {
+    local sock=$1 cmd=$2
+    [[ -n $sock && -S $sock ]] || return 0
     case $MUSIC_SENDER in
         # -u is one way: send and leave.  Without it both tools sit there
         # waiting for mpv to hang up, which it does not do between commands.
-        socat)   printf '%s\n' "$cmd" | socat -u - "UNIX-CONNECT:$MUSIC_SOCK" >/dev/null 2>&1 ;;
-        nc)      printf '%s\n' "$cmd" | nc -U -q 0 "$MUSIC_SOCK" >/dev/null 2>&1 ;;
-        python3) python3 - "$MUSIC_SOCK" "$cmd" <<'PY' >/dev/null 2>&1
+        socat)   printf '%s\n' "$cmd" | socat -u - "UNIX-CONNECT:$sock" >/dev/null 2>&1 ;;
+        nc)      printf '%s\n' "$cmd" | nc -U -q 0 "$sock" >/dev/null 2>&1 ;;
+        python3) python3 - "$sock" "$cmd" <<'PY' >/dev/null 2>&1
 import socket, sys
 # Fire and forget: no wait for a reply.  A fade sends one command per step, and
 # waiting on each round trip made a one second fade take four.
@@ -77,6 +77,9 @@ PY
     esac
     return 0
 }
+
+# the music player's socket, which is the common case
+_music_send() { _sock_send "$MUSIC_SOCK" "$1"; }
 
 # Start the player if it is not already running, and wait for its socket.  mpv
 # creates the socket a moment after it starts; sending before that silently
@@ -225,37 +228,62 @@ music_stop() {
 }
 
 # ---- sound effects ----------------------------------------------------------
-# One-shot sounds ride the same player process.  A cue must not block, and it
-# must not leave the music silent afterwards, so it is a short command list with
-# no shell waiting on it:
+# Sound effects deliberately do NOT go through the music player.  They cannot:
+# mpv's loadfile <append-play> only starts a new file when the playlist has no
+# current entry (player/command.c: `action.type == LOAD_TYPE_REPLACE ||
+# (action.play && !mpctx->playlist->current)`), and the music always has one,
+# because it loops.  Appending a cue therefore just queues it, and shuffling the
+# queue to force it out stops the music.  That is what the first attempt did:
+# music gone, no sound.
 #
-#   pause the track, set the volume, load the cue with append-play (which, with
-#   the track paused, starts it now), move the paused track to the end of the
-#   playlist, and drop the track's original slot.
+# So a cue is its own short-lived player.  It shares nothing with the music, so
+# it cannot disturb it, and it needs no bookkeeping: the process plays the file
+# and exits.  No IPC socket, no sender, no latency.
 #
-# The order matters.  append-play only starts playback when nothing is playing
-# (mpv docs, loadfile <append-play>), so the pause has to happen first; and the
-# track has to go to the *end*, or it would come back before the cue.  When the
-# cue ends the track resumes on its own -- no end-file hook needed, which is
-# good, because one would cost a listener process per cue.
-#
-#   music_sfx select1       play sfx/select1.ogg
+#   music_sfx select1       play sfx/select1.ogg, for its own duration
 music_sfx() {
     local name=${1:-} path=""
     [[ -n $name ]] || return 0
-    [[ -n $MUSIC_PID ]] || return 0     # silent setup: never start a player for this
     path=$SND_DIR/${name%.ogg}.ogg
     [[ -r $path ]] || return 0
-    _music_send "{\"command\":[\"set_property\",\"pause\",true]}"
-    _music_set_vol 100
-    _music_send "{\"command\":[\"loadfile\",\"$path\",\"append-play\"]}"
-    _music_send '{"command":["playlist-move","1","2"]}'
-    _music_send '{"command":["playlist-remove","0"]}'
+    # Only if there is a player at all.  A machine with no mpv gets silence, not
+    # a stray error per keypress.
+    command -v mpv >/dev/null 2>&1 || return 0
+    # Detached and muted as a player: --no-terminal keeps it from grabbing the
+    # tty, which would fight with the game for key presses.
+    mpv --no-video --no-terminal --really-quiet --audio-display=no \
+        --no-input --volume=100 -- "$path" >/dev/null 2>&1 &
+    # Reap finished cues without waiting on them: each one is a process, and a
+    # menu session makes a lot of them.
+    _sfx_reap
+}
+
+SND_PIDS=()
+# A cue is a process, so remember it: a finished one is dropped here, which
+# keeps the list from growing for the whole session.
+_sfx_reap() {
+    local alive=() p
+    for p in "${SND_PIDS[@]}"; do
+        [[ -n $p ]] || continue
+        kill -0 "$p" 2>/dev/null && alive+=("$p")
+    done
+    alive+=("$!")
+    SND_PIDS=("${alive[@]}")
+}
+
+# Any cue still sounding when the game ends goes with it.
+music_sfx_quit() {
+    local p
+    for p in "${SND_PIDS[@]:-}"; do
+        [[ -n $p ]] && kill "$p" 2>/dev/null
+    done
+    SND_PIDS=()
 }
 
 # Close the player.  Called from every cleanup path -- an orphaned mpv keeps
 # playing after the game exits, which is worse than no music at all.
 music_quit() {
+    music_sfx_quit
     [[ -n $MUSIC_PID ]] || return 0
     _music_send '{"command":["quit"]}'
     # a player that ignores the polite request does not get to outlive us

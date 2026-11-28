@@ -75,6 +75,12 @@ Answering no leaves the shell untouched.
 Every move between menu entries plays `sfx/select1.ogg`.  Choosing an entry does
 not -- the click belongs to moving, not to confirming -- and pressing up at the
 top or down at the bottom is silent too, because the selection did not move.
+Drop a different sound in and it is picked up by name; `sfx/select1.ogg` is the
+only cue wired up so far.
+
+Cues are their own short-lived mpv process, deliberately not the music player.
+mpv's `append-play` only starts a new file when nothing is playing, so a cue
+pushed into the looping music's playlist just queues up and is never heard.
 
 The title theme (`music/1.01 ...`) starts with the art.  Choosing New Game fades
 it out over a second, then the scene takes over -- the scene decides what plays
