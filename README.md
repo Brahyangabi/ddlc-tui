@@ -202,6 +202,42 @@ on stage and named, on stage and `???`, off stage and named, off stage and
 `???`.  `hide` removes her at once rather than fading -- someone out of sight is
 not something to animate.  `leave` is still the one that fades.
 
+### Fades, hops and moving on to the next scene
+
+A background change is a cross-fade: the old art darkens towards the new one
+and the new one paints itself in, rather than one picture being swapped for
+another.  The colours are mixed per cell -- the art is braille, so there is no
+alpha to interpolate -- which reads as the lights going down on one room and up
+on the next.  `DDLC_BG_FADE` is not a setting; the length is `BG_FADE_MS` in
+`scene.sh` if it ever needs tuning.
+
+A scene can hand over to another file:
+
+```
+text Sayori, full of energy, swings open the classroom door.
+next second-scene-act1.txt
+```
+
+The stage fades to black, the screen is cleared, and the next file starts fresh
+with its own background, cast and music.  A path works too, so a scene can live
+outside `scripts/scenes/`.
+
+Two small things a scene written from the game wants:
+
+```
+sayori pose ori18 jumps: Yes!  Let's go~!    # a hop, then the line
+sayori hide: Yes!  Let's go~!                # the line, and she is gone
+```
+
+`jumps` is a motion word after the pose, not part of the pose name; without one
+the pose is applied silently.  The hop is two rows and three frames -- any more
+reads as floating, and one row reads as a shiver.  `hide:` keeps the line on
+screen while she leaves, so the box does not blink.
+
+`pose` also works while a character is hidden, which is how a pose change is
+staged off screen: `hide sayori`, `pose sayori ori16`, `unhide sayori`.  She
+comes back in the new art.
+
 ### The dialogue box
 
 Dialogue is drawn by the runtime, not by an `.ans` sprite: a box in a terminal

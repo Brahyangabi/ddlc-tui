@@ -1,0 +1,15 @@
+# Act 1, second scene.  The Literature Club, at last -- and the door swinging
+# open on whoever is inside.
+#
+# A placeholder: the clubroom background is real, the cast is not written yet.
+# first-scene-act1.txt hands over to this file with `next`.
+
+bg clubroom
+playmusic 1.05
+
+text A warm, faintly-sweet smell drifts out of the open door.
+
+text I take a breath and step inside.
+
+cast sayori
+sayori: Everyone, this is the new member I was telling you about!
