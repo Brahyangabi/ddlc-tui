@@ -53,6 +53,21 @@ _music_pick_sender() {
     return 1
 }
 
+# Reuse the player handed over by an exec of scene.sh. The shell keeps the same
+# PID across exec, so mpv remains its child and its parent-death protection
+# still applies. Consume the internal environment immediately rather than
+# leaking it into unrelated child processes.
+_music_adopt_handoff() {
+    local pid=${_DDLC_HANDOFF_MUSIC_PID:-} sock=${_DDLC_HANDOFF_MUSIC_SOCK:-}
+    local track=${_DDLC_HANDOFF_MUSIC_TRACK:-} vol=${_DDLC_HANDOFF_MUSIC_VOL:-}
+    unset _DDLC_HANDOFF_MUSIC_PID _DDLC_HANDOFF_MUSIC_SOCK _DDLC_HANDOFF_MUSIC_TRACK _DDLC_HANDOFF_MUSIC_VOL
+    [[ $pid =~ ^[0-9]+$ && $vol =~ ^[0-9]+$ && -n $track && -S $sock ]] || return 0
+    kill -0 "$pid" 2>/dev/null || return 0
+    _music_pick_sender || return 0
+    MUSIC_PID=$pid MUSIC_SOCK=$sock MUSIC_NOW=$track MUSIC_VOL=$vol
+}
+_music_adopt_handoff
+
 # One JSON command to a player socket.  Errors are swallowed: a soundtrack that
 # cannot talk to its player must not take the game down with it.
 _sock_send() {

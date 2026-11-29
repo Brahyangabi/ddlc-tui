@@ -7,10 +7,11 @@ scene-script runtime for dialogue and staging, and `mpv` for music and sound.
 ## Current status
 
 This is **not a complete game**. New Game starts Act 1's opening scene and then
-the clubroom scene. The clubroom scene is still being written and currently ends
-at “Hold on...there's still one problem.” The Act 1 poem minigame and route
-selection machinery exist, but the story does not yet lead into a complete set
-of routes; Natsuki's route is planned first.
+the completed clubroom scene. The clubroom script points to
+`third-scene-act1.txt`, which has not been added yet, so it cannot continue
+past that handoff. The Act 1 poem minigame and route selection machinery exist,
+but the story does not yet lead into a complete set of routes; Natsuki's route
+is planned first.
 
 Implemented so far: startup screens and title menu, dialogue with a typewriter,
 character poses and staging, music and sound effects, save/load, settings, and
@@ -167,8 +168,10 @@ speech. To change several poses at once, use a line such as
 Music tracks are addressed by number: `playmusic 1.02` resolves the corresponding
 file in `music/`. `stopmusic` cuts immediately; `fadeoutmusic` fades to silence
 and stops over 500 ms, or accepts a duration such as `fadeoutmusic 250`.
-Changing tracks fades out the old one first. Moving a selection uses
-`select1.ogg`; confirmations use `select2.ogg`.
+Write `continuemusic` before `next FILE` to keep the current track playing
+through that scene transition without restarting it. Changing tracks fades out
+the old one first. Moving a selection uses `select1.ogg`; confirmations use
+`select2.ogg`.
 
 `poem act1` opens the minigame, and `route GIRL FILE` can hand off to a scene
 based on the latest completed poem. These commands are available for future
