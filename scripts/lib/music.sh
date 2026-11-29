@@ -245,6 +245,7 @@ music_stop() {
 # per keypress is exactly the kind of cost that shows up as input lag.
 SND_MPV=""
 SND_MPV_CHECKED=0
+SND_CONFIRM_PID=""
 music_sfx() {
     local name=${1:-} path=""
     [[ -n $name ]] || return 0
@@ -263,6 +264,7 @@ music_sfx() {
     # unknown option, and mpv exits at startup rather than playing anything.
     "$SND_MPV" --no-video --no-terminal --really-quiet --audio-display=no \
         --input-terminal=no --volume=100 -- "$path" >/dev/null 2>&1 &
+    [[ ${name%.ogg} == select2 ]] && SND_CONFIRM_PID=$!
     # Reap finished cues without waiting on them: each one is a process, and a
     # menu session makes a lot of them.
     _sfx_reap
@@ -279,6 +281,19 @@ _sfx_reap() {
     done
     alive+=("$!")
     SND_PIDS=("${alive[@]}")
+}
+
+# On an immediate scene transition, let the confirmation be heard before
+# cleanup kills cue processes. Bound the wait if a player gets stuck.
+music_sfx_finish() {
+    local i pid=${SND_CONFIRM_PID:-}
+    [[ -n $pid ]] || return 0
+    for (( i=0; i<100; i++ )); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.01
+    done
+    SND_CONFIRM_PID=""
+    return 0
 }
 
 # Any cue still sounding when the game ends goes with it.

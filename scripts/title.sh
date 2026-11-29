@@ -317,6 +317,7 @@ _start_game() {   # _start_game SCENE [FROM_LINE] [SAVE_SLOT]
     music_fade "$MUSIC_FADE"
     _music_send '{"command":["stop"]}'
     MUSIC_NOW=""
+    music_sfx_finish
     cleanup
     trap - EXIT
     set -- --player "$PLAYER" --cols "$COLS" --rows "$ROWS"
@@ -337,14 +338,17 @@ run_name_prompt() {
         case $REPLY in
             quit) return 1 ;;
             up)
+                (( NAME_FOCUS == 0 )) && music_sfx select1
                 NAME_FOCUS=1; NAME_BAD=0 ;;
             down)
+                (( NAME_FOCUS == 1 )) && music_sfx select1
                 NAME_FOCUS=0; NAME_BAD=0 ;;
             space|enter)
                 # space is not a name character, so in the field it means
                 # "confirm what I typed"; Enter does the same, and on the OK row
                 # either one commits
                 if _valid_name "$NAME_VALUE"; then
+                    music_sfx select2
                     PLAYER=$NAME_VALUE
                     NAME_OPEN=0
                     return 0
@@ -448,6 +452,7 @@ while :; do
             ;;
         space|enter)
             if (( SEL < 0 )); then continue; fi
+            music_sfx select2
             case ${MENU[SEL]} in
                 new)
                     # DDLC writes a firstrun marker once a run has started, and
@@ -504,6 +509,7 @@ while :; do
                     :   # not built yet
                     ;;
                 close)
+                    music_sfx_finish
                     exit 0
                     ;;
             esac

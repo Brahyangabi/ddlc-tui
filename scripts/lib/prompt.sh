@@ -211,6 +211,7 @@ _prompt_accept() {
         fi
     fi
     REPLY=$v
+    if declare -F music_sfx >/dev/null; then music_sfx select2; fi
     return 0
 }
 
@@ -226,9 +227,10 @@ _prompt_ask() {
     PROMPT_MSG=""
     PROMPT_BAD=0
     PROMPT_FOCUS=0
-    local ch
+    local ch old_focus
     printf '%s' "$(_prompt_paint)"
     while :; do
+        old_focus=$PROMPT_FOCUS
         _prompt_key
         case $REPLY in
             escape) return 1 ;;
@@ -248,6 +250,7 @@ _prompt_ask() {
                 elif (( PROMPT_FOCUS == 1 )); then
                     _prompt_accept && return 0
                 else
+                    if declare -F music_sfx >/dev/null; then music_sfx select2; fi
                     return 1
                 fi
                 ;;
@@ -264,6 +267,9 @@ _prompt_ask() {
                 ;;
             *) : ;;
         esac
+        if (( old_focus != PROMPT_FOCUS )) && declare -F music_sfx >/dev/null; then
+            music_sfx select1
+        fi
         printf '%s' "$(_prompt_paint)"
     done
 }
