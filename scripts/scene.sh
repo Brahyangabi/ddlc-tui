@@ -1871,7 +1871,7 @@ _poem_draw() {
 # artwork, not percentages of an arbitrarily large terminal. Four clear rows
 # separate each word. Skip anything outside a cropped terminal.
 _poem_words_draw() {
-    local i row col word colour max_width
+    local i row col word colour max_width outline left right
     if (( ROWS >= 5 && COLS > 136 )); then
         local display_count=$(( POEM_COUNT + 1 ))
         (( display_count > 20 )) && display_count=20
@@ -1881,9 +1881,22 @@ _poem_words_draw() {
         row=$(( 12 + (i % 5) * 5 ))
         if (( i < 5 )); then col=73; max_width=30; else col=108; max_width=29; fi
         (( row <= ROWS && col < COLS )) || continue
-        (( max_width > COLS - col )) && max_width=$(( COLS - col ))
+        (( max_width > COLS - col - 2 )) && max_width=$(( COLS - col - 2 ))
+        (( max_width > 0 )) || continue
         word=${POEM_WORDS[$i]:0:max_width}
         if (( i == POEM_SELECTED )); then
+            # A real pink frame rather than a background fill keeps the word
+            # white and leaves the notebook visible inside it.
+            left=$(( col - 2 )); right=$(( col + ${#word} + 1 ))
+            printf -v outline '%*s' "$(( ${#word} + 2 ))" ''
+            outline=${outline// /─}
+            if (( row > 1 )); then
+                printf '\033[%d;%dH\033[0m\033[38;2;255;106;193m┌%s┐' "$(( row - 1 ))" "$left" "$outline"
+            fi
+            printf '\033[%d;%dH\033[0m\033[38;2;255;106;193m│\033[%d;%dH│' "$row" "$left" "$row" "$right"
+            if (( row < ROWS )); then
+                printf '\033[%d;%dH\033[0m\033[38;2;255;106;193m└%s┘' "$(( row + 1 ))" "$left" "$outline"
+            fi
             colour=$'\e[1m\e[4m\e[38;2;255;255;255m'
         else
             colour=$'\e[22m\e[38;2;255;255;255m'
