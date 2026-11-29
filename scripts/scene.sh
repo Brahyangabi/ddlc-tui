@@ -107,6 +107,7 @@ scene.sh vocabulary -- a scene file is one directive per line
                           spot where her whole body fits without overlapping
                           anyone; she leaves the way she came by default
   intrude CHAR SIDE       enter, hold a beat, exit -- DDLC's "peak in"
+  CHAR behind CHAR        slide slightly left and behind another character
   stopintrude CHAR [SIDE] the exit half alone: she is already on screen from an
                           earlier enter, and now slides away.  Use this when
                           she has dialogue while she is there.
@@ -192,6 +193,8 @@ BG_LAYER_SET=0      # ...and whether that empty string means "blank stage".
                     # "not set", draw() falls back to the cache, and the old
                     # room flashes back at the darkest point of the fade.
 declare -A A_VAR=() A_POS=() A_ALPHA=() A_SCALE=()
+# Optional explicit depth relationships for overlapping characters.
+declare -A BEHIND=()
 # characters taken off stage by `hide`: still able to talk, not drawn
 declare -A HIDDEN=()
 # a pose asked for while she was off stage, applied when she walks on
@@ -334,12 +337,10 @@ draw() {
     if [[ -n $BG ]]; then
         _bg_render
     fi
-    # left to right, so the rightmost character overlaps the one behind her
+    # Normal depth is left-to-right. Explicit behind relationships override it,
+    # even as the moving actor crosses the other during a slide.
     local order
-    order=$(for name in "${!A_ALPHA[@]}"; do
-                [[ ${A_ALPHA[$name]%%%.*} != 0 || ${A_ALPHA[$name]} != 0 ]] || continue
-                printf '%s %s\n' "${A_POS[$name]}" "$name"
-            done | sort -n | awk '{print $2}')
+    order=$(_layer_order)
     # One awk for every actor's placement: this used to be six awk spawns per
     # character per frame, and the forks cost more than the arithmetic.
     local placelist="" key
@@ -713,6 +714,8 @@ v_bg() {
 }
 
 v_cast() {
+    # A new cast layout ends any previous intentional overlap.
+    BEHIND=()
     local name i=0 n=${#@} pos
     (( n )) || { clear_cast; return 0; }
     # `cast none` reads naturally in a script; it means the stage empties
@@ -793,6 +796,7 @@ v_cast() {
 
 
 clear_cast() {
+    BEHIND=()
     local name
     snapshot
     for name in "${!A_VAR[@]}"; do
@@ -911,6 +915,34 @@ _fits_at() {   # _fits_at SKIP_NAME POS WIDTH
     return 0
 }
 
+# Sort visible actors left-to-right, then honor explicit depth constraints.
+_layer_order() {
+    local name target candidate blocker found
+    local -a remaining=() ordered=() next=()
+    while IFS= read -r name; do [[ -n $name ]] && remaining+=("$name"); done < <(
+        for name in "${!A_ALPHA[@]}"; do
+            [[ ${A_ALPHA[$name]%%%.*} != 0 || ${A_ALPHA[$name]} != 0 ]] || continue
+            printf '%s %s\n' "${A_POS[$name]}" "$name"
+        done | sort -n | awk '{print $2}'
+    )
+    while (( ${#remaining[@]} )); do
+        candidate=""
+        for name in "${remaining[@]}"; do
+            found=0
+            for blocker in "${remaining[@]}"; do
+                [[ ${BEHIND[$blocker]:-} == "$name" ]] && { found=1; break; }
+            done
+            (( found )) || { candidate=$name; break; }
+        done
+        # Defensive fallback if malformed state ever creates a cycle.
+        [[ -n $candidate ]] || candidate=${remaining[0]}
+        ordered+=("$candidate"); next=()
+        for name in "${remaining[@]}"; do [[ $name != "$candidate" ]] && next+=("$name"); done
+        remaining=("${next[@]}")
+    done
+    printf '%s\n' "${ordered[@]}"
+}
+
 # ---- packing ---------------------------------------------------------------
 # Positions are literal, so laying characters out means solving "where do these
 # W1..Wn widths go" -- with art this wide the slots do not always fit.  Pack
@@ -918,7 +950,7 @@ _fits_at() {   # _fits_at SKIP_NAME POS WIDTH
 # they will overlap, and that is the scene's problem rather than something to
 # silently paper over.
 ddlc_pack() {   # ddlc_pack W1 W2 ... -> "x1 x2 ..." (fractions, left edges)
-    local -a want=("$@") pos=() c=$COLS gap=4 total=0 i n=${#want[@]}
+    local -a want=("$@") pos=() c=$COLS gap=8 total=0 i n=${#want[@]}
     for i in "${want[@]}"; do total=$((total + i)); done
     total=$((total + gap * (n - 1)))
     local spare=$(( (c - 1) - total ))
@@ -1039,7 +1071,6 @@ v_exit() {
 # little inside the stage instead of pressing against the edge; the usual
 # collision and screen-fit rules still choose the nearest available position.
 v_intrude() {
-    (( FASTFORWARD )) && return 0
     local name=${1:-} side=${2:-left}
     [[ -n $name ]] || die "intrude wants a character"
     local hint=${POS_HINT:-}
@@ -1053,9 +1084,37 @@ v_intrude() {
 # stopintrude: she is on screen from an earlier `enter` and now leaves.  Use
 # this instead of `intrude` when she has dialogue while she is there.
 v_stopintrude() {
-    (( FASTFORWARD )) && return 0
     local name=${1:-} side=${2:-}
     v_exit "$name" "$side"
+}
+
+# Slide one character slightly left of another and render her behind the target.
+# Deliberate overlap is the point, so do not use collision avoidance here.
+v_behind() {
+    local who=${1,,} target=${2,,} cursor width destination
+    [[ -n $who && -n $target ]] || die "behind wants two characters"
+    who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
+    target=$(ddlc_character_of "$target" 2>/dev/null || printf '%s' "$target")
+    if [[ $who == "$target" ]] || ! on_screen "$who" || ! on_screen "$target"; then
+        (( FASTFORWARD )) || warn "behind: both characters must be visible and different ($who, $target)"
+        return 0
+    fi
+    cursor=$target
+    while [[ -n $cursor ]]; do
+        if [[ $cursor == "$who" ]]; then warn "behind: cyclic depth order"; return 0; fi
+        cursor=${BEHIND[$cursor]:-}
+    done
+    width=$(sprite_width "${A_VAR[$who]}" "${A_VAR[$who]}")
+    destination=$(awk -v p="${A_POS[$target]}" -v c="$COLS" -v w="$width" 'BEGIN {
+        x = p * c - 2; if (x < 0) x = 0
+        if (w < c && x + w > c - 1) x = c - 1 - w
+        if (x < 0) x = 0
+        printf "%.6f", x / c
+    }')
+    snapshot
+    BEHIND[$who]=$target
+    T_POS[$who]=$destination
+    tween "$MOVE_MS"
 }
 
 # <mc> stands for whatever the player typed at the title screen.  It is written
@@ -2671,6 +2730,10 @@ _run_line() {
         MOTION_NEXT=""
         [[ $POSE_TAIL == *" "* ]] && MOTION_NEXT=${POSE_TAIL#* }
         v_say "${BASH_REMATCH[1]}: ${BASH_REMATCH[3]}"
+        return 0
+    fi
+    if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+behind[[:space:]]+([A-Za-z0-9_]+)$ ]]; then
+        v_behind "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
         return 0
     fi
     if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+hide:[[:space:]]*(.*)$ ]]; then
