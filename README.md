@@ -168,6 +168,9 @@ decoration.  Tracks loop forever.
   fades out over a second first, and the new one starts at full volume once that
   is done -- DDLC does not crossfade, so neither does this.  Asking for the track
   that is already playing does nothing, so a loop in a scene cannot restart it.
+- **`fadeoutmusic`** fades the current track to silence and stops it, taking
+  500 milliseconds by default. Use `fadeoutmusic 250` for a 250ms fade, for
+  example. It finishes before the next scene command runs.
 - **`stopmusic`** stops dead, no fade.  That is the point of it: the abrupt
   silences in DDLC are deliberate.
 
