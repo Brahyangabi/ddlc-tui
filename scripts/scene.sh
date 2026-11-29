@@ -1641,7 +1641,7 @@ _dlg_text_rows() {
     local row i line seg out="" n=${#DLG_OVERRIDE[@]}
     for (( row = BOX_T + 1; row < BOX_B; row++ )); do
         i=$(( row - BOX_T ))                     # 1..BODY_H-1
-        out+=$'\e'"[${row};${BOX_L}H"$BOX_BLACK$BOX_PINK"|"
+        out+=$'\e'"[${row};${BOX_L}H"$BOX_BLACK$BOX_PINK"│"
         if (( i == 1 )); then
             out+=$(_blank "$BODY_W")
         elif (( i - 1 <= n )); then
@@ -1652,7 +1652,7 @@ _dlg_text_rows() {
         else
             out+=$(_blank "$BODY_W")
         fi
-        out+="|"
+        out+="│"
     done
     printf '%s' "$out"
 }
@@ -2230,14 +2230,13 @@ v_allhide() { clear_cast; }
 # A drawn rectangle, not a sprite: a dialogue box in a terminal should look like
 # the terminal, so this is rules and cells written into the frame.
 #
-#     +---------+
-#     | Natsuki |
-#     +---------+--------------------------------+
-#     |                                        |
-#     |  What's your problem?!                 |
-#     |                                        |
-#     |                                        |
-#     +----------------------------------------+
+#     ┌─────────┐
+#     │ Natsuki │
+#     ├─────────┴────────────────────────────────┐
+#     │                                          │
+#     │  What's your problem?!                   │
+#     │                                          │
+#     └──────────────────────────────────────────┘
 #
 # The name plate sits *above* the box, butted onto its top-left corner, and the
 # box keeps ~10 columns of background either side and only a couple of rows
@@ -2254,7 +2253,7 @@ _blank() { local n=${1:-0} out=""; while ((n-- > 0)); do out+=" "; done; printf 
 # spaces instead would smear a black bar across the background art, which is
 # exactly what the plate used to do.
 _erase_w() { local n=${1:-0}; printf '%s[0m%s[K' "$ESC" "$ESC"; }
-_dash() { local seg; seg=$(_blank "${1:-0}"); printf '%s' "${seg// /-}"; }
+_dash() { local seg; seg=$(_blank "${1:-0}"); printf '%s' "${seg// /─}"; }
 
 # cells, not bytes: a scene may use non-ASCII in a name or a line
 _cells() {
@@ -2547,9 +2546,9 @@ _dialogue_frame() {
         # drawn straight over them.  Only its own cells turn black; the rest of
         # the row keeps the art.
         out+=$'\e'"[${PLATE_T};${BOX_L}H"
-        out+=$BOX_BLACK$BOX_WHITE"+"$(_dash $(( PLATE_W - 2 )))"+"
+        out+=$BOX_BLACK$BOX_WHITE"┌"$(_dash $(( PLATE_W - 2 )))"┐"
         out+=$'\e'"[${NAME_T};${BOX_L}H"
-        out+=$BOX_BLACK$BOX_WHITE"| "$shown_name$BOX_BLACK" |"
+        out+=$BOX_BLACK$BOX_WHITE"│ "$shown_name$BOX_BLACK" │"
     fi
 
     # Every row is exactly BOX_W cells.  Getting this wrong is invisible on the
@@ -2557,21 +2556,28 @@ _dialogue_frame() {
     # looks like it drifts outwards.
     for (( row = BOX_T; row <= BOX_B; row++ )); do
         out+=$'\e'"[${row};${BOX_L}H"$BOX_BLACK$BOX_PINK
-        if (( row == BOX_T || row == BOX_B )); then
-            out+="+$(_dash $(( BOX_W - 2 )))+"
+        if (( row == BOX_T )); then
+            if (( plate > 0 && PLATE_W >= 2 && PLATE_W < BOX_W )); then
+                # The name plate's two vertical sides join the box's top rule.
+                out+="├$(_dash $(( PLATE_W - 2 )))┴$(_dash $(( BOX_W - PLATE_W - 1 )))┐"
+            else
+                out+="┌$(_dash $(( BOX_W - 2 )))┐"
+            fi
+        elif (( row == BOX_B )); then
+            out+="└$(_dash $(( BOX_W - 2 )))┘"
         else
             i=$(( row - BOX_T ))       # 1..BODY_H
             if (( i == 1 )); then
                 # a blank row under the rule gives the text some air
-                out+="|$(_blank "$BODY_W")|"
+                out+="│$(_blank "$BODY_W")│"
             elif (( i - 1 <= ${#lines[@]} )); then
                 line=${lines[$(( i - 2 ))]}
                 seg=$(( $(_cells "$line") + 2 ))
-                out+="|  "$BOX_WHITE"$(_dlg_style "$line" "${DLG_ITALIC[$(( i - 2 ))]:-}")"$BOX_PINK
+                out+="│  "$BOX_WHITE"$(_dlg_style "$line" "${DLG_ITALIC[$(( i - 2 ))]:-}")"$BOX_PINK
                 (( seg < BODY_W )) && out+=$(_blank $(( BODY_W - seg )))
-                out+="|"
+                out+="│"
             else
-                out+="|$(_blank "$BODY_W")|"
+                out+="│$(_blank "$BODY_W")│"
             fi
         fi
     done
