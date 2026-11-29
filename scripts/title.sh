@@ -394,7 +394,7 @@ if (( WAIT )); then
     if [[ -r $TEAM_ART ]]; then
         _intro_clear
         _paint_art 1 "$TEAM_ART"
-        sleep 1.5
+        sleep 2.5
         _intro_fade "$TEAM_ART" out
     else
         printf 'title.sh: missing intro art: %s (skipping)\n' "$TEAM_ART" >&2
@@ -402,7 +402,7 @@ if (( WAIT )); then
     if [[ -r $WARNING_ART ]]; then
         _intro_clear
         _intro_fade "$WARNING_ART" in
-        sleep 2
+        sleep 3
         _intro_fade "$WARNING_ART" out
     else
         printf 'title.sh: missing intro art: %s (skipping)\n' "$WARNING_ART" >&2
