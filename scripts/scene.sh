@@ -1845,14 +1845,14 @@ _poem_words_draw() {
     local i row col word colour max_width
     for (( i=0; i<${#POEM_WORDS[@]}; i++ )); do
         row=$(( 12 + (i % 5) * 5 ))
-        if (( i < 5 )); then col=70; max_width=30; else col=105; max_width=32; fi
+        if (( i < 5 )); then col=73; max_width=30; else col=108; max_width=29; fi
         (( row <= ROWS && col < COLS )) || continue
         (( max_width > COLS - col )) && max_width=$(( COLS - col ))
         word=${POEM_WORDS[$i]:0:max_width}
         if (( i == POEM_SELECTED )); then
-            colour=$'\e[1m\e[38;2;180;45;110m'
+            colour=$'\e[1m\e[4m\e[38;2;255;255;255m'
         else
-            colour=$'\e[22m\e[38;2;55;45;55m'
+            colour=$'\e[22m\e[38;2;255;255;255m'
         fi
         printf '\033[%d;%dH\033[0m%s%s\033[0m' "$row" "$col" "$colour" "$word"
     done
