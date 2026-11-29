@@ -162,7 +162,7 @@ _name_geom() {
 _paint_name() {
     _name_geom
     local w=$NW left=$NL top=$NT out="" row
-    local body=$'\e[48;2;255;182;215m' text=$'\e[38;2;55;22;46m'
+    local body=$'\e[48;2;255;255;255m' text=$'\e[38;2;55;22;46m'
     local dim=$'\e[38;2;110;50;85m'
     # Paint all five rows, including the edges, before adding the content.
     for (( row = top; row <= top + 4; row++ )); do

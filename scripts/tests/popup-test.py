@@ -36,9 +36,9 @@ def render(script):
 
 
 def panel(cells, top, left, width, height):
-    pink = (255, 182, 215)
+    white = (255, 255, 255)
     for r in range(top, top + height):
-        assert all(cells[r][c][1] == pink for c in range(left, left + width)), (r, cells[r])
+        assert all(cells[r][c][1] == white for c in range(left, left + width)), (r, cells[r])
         assert cells[r][left - 1][1] is None and cells[r][left + width][1] is None
         assert cells[r][left][0] == cells[r][left + width - 1][0] == ' '
     assert all(cells[r][c][0] == ' ' for r in (top, top + height - 1)
@@ -60,4 +60,4 @@ for focus in (0, 1):
     assert 'Please enter your name:' in ''.join(c[0] for c in cells[10])
     assert 'Monika' in ''.join(c[0] for c in cells[11])
     assert 'OK' in ''.join(c[0] for c in cells[12])
-print('Pink borderless name and save/load panels passed')
+print('White borderless name and save/load panels passed')

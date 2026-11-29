@@ -4,7 +4,7 @@
 #
 # One box, used by everything that needs a number and a yes/no: the save and
 # load slot pickers, and later Settings.  It is the same furniture as the name
-# prompt on the title screen -- a pink panel with a field you type into --
+# prompt on the title screen -- a white panel with a field you type into --
 # but it lives here because scene.sh needs it too, and a scene is not the title
 # screen.
 #
@@ -38,7 +38,7 @@
 _DDLC_PROMPT_SOURCED=1
 
 _ESC=${ESC:-$'\e'}
-P_BODY=$'\e[48;2;255;182;215m'
+P_BODY=$'\e[48;2;255;255;255m'
 P_TEXT=$'\e[38;2;55;22;46m'
 P_DIM=$'\e[38;2;110;50;85m'
 P_RED=$'\e[38;2;160;0;35m'
@@ -80,7 +80,7 @@ _prompt_geom() {
     (( P_T < 1 )) && P_T=1
 }
 
-# Draw a borderless pink panel; repaint its full width before the text so
+# Draw a borderless white panel; repaint its full width before the text so
 # shortened values and validation messages do not leave stale characters.
 _prompt_paint() {
     _prompt_geom
