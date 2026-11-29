@@ -1637,20 +1637,17 @@ show_line() {
 TYPE_MS=${DDLC_TYPE_MS:-12}      # per character; 0 turns the animation off
 
 # Rewrite just the text rows, for the given already-wrapped lines.  This has to
-# agree with _dialogue_frame row for row -- including the air row under the top
-# rule and the padding out to the right wall -- or the box edge drifts while it
-# types.  Row BOX_T+1 is the air row; text starts on BOX_T+2.
+# agree with _dialogue_frame row for row, including the padding to the right
+# edge. Text starts at BOX_T+1, just below the top row of the panel.
 _dlg_text_rows() {
     local row i line seg out="" n=${#DLG_OVERRIDE[@]}
     for (( row = BOX_T + 1; row < BOX_B; row++ )); do
         i=$(( row - BOX_T ))                     # 1..BODY_H-1
         out+=$'\e'"[${row};${BOX_L}H"$BOX_BODY" "
-        if (( i == 1 )); then
-            out+=$(_blank "$BODY_W")
-        elif (( i - 1 <= n )); then
-            line=${DLG_OVERRIDE[$(( i - 2 ))]}
+        if (( i <= n )); then
+            line=${DLG_OVERRIDE[$(( i - 1 ))]}
             seg=$(( $(_cells "$line") + 2 ))
-            out+="  "$BOX_TEXT"$(_dlg_style "$line" "${DLG_ITALIC[$(( i - 2 ))]:-}")"
+            out+="  "$BOX_TEXT"$(_dlg_style "$line" "${DLG_ITALIC[$(( i - 1 ))]:-}")"
             (( seg < BODY_W )) && out+=$(_blank $(( BODY_W - seg )))
         else
             out+=$(_blank "$BODY_W")
@@ -2552,13 +2549,10 @@ _dialogue_frame() {
             out+=$(_blank "$BOX_W")
         else
             i=$(( row - BOX_T ))       # 1..BODY_H
-            if (( i == 1 )); then
-                # A blank row above the text gives it some air.
-                out+=" $(_blank "$BODY_W") "
-            elif (( i - 1 <= ${#lines[@]} )); then
-                line=${lines[$(( i - 2 ))]}
+            if (( i <= ${#lines[@]} )); then
+                line=${lines[$(( i - 1 ))]}
                 seg=$(( $(_cells "$line") + 2 ))
-                out+="   "$BOX_TEXT"$(_dlg_style "$line" "${DLG_ITALIC[$(( i - 2 ))]:-}")"
+                out+="   "$BOX_TEXT"$(_dlg_style "$line" "${DLG_ITALIC[$(( i - 1 ))]:-}")"
                 (( seg < BODY_W )) && out+=$(_blank $(( BODY_W - seg )))
                 out+=" "
             else
