@@ -56,6 +56,19 @@ with tempfile.TemporaryDirectory() as tmp:
         assert 'Save  Load  Settings' in ''.join(row), (cols, ''.join(row))
     print('Static button strip preserves both walls at normal and narrow widths')
 
+    # Redraw a foreground-only background after dialogue and nameplate fills.
+    # Every background frame must start with an SGR reset, not inherit pink or
+    # white from the preceding box. The scene itself must still contain both.
+    redraw = pathlib.Path(tmp) / 'redraw.txt'
+    redraw.write_text('bg clubroom\nmc: Hello\nbg clubroom\ntext Again\n')
+    out = subprocess.check_output([str(root / 'scripts/scene.sh'), '--no-wait',
+                                   '--cols', '80', '--rows', '24', str(redraw)], env=env)
+    assert b'\x1b[48;2;255;182;215m' in out, 'pink box missing'
+    assert b'\x1b[48;2;255;255;255m' in out, 'white nameplate missing'
+    assert out.count(b'\x1b[1;1H') >= 2
+    assert out.count(b'\x1b[0m\x1b[1;1H') == out.count(b'\x1b[1;1H'), 'box colour leaks into stage redraw'
+    print('Stage redraw resets dialogue background colours')
+
     # Interactive focus redraw used to clear to the terminal edge, taking the
     # wall with it. Check the actual screen after opening and moving in the menu.
     pid, fd = pty.fork()

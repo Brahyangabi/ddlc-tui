@@ -387,7 +387,9 @@ draw() {
     # written as separate chunks the terminal paints them in that order: the
     # characters land over last frame's box, then the box is repainted over
     # them, and the eye sees it flicker.  One write means one repaint.
-    local frame=""
+    # The background art often sets only a foreground colour. Start from the
+    # terminal defaults so the last dialogue frame's fill cannot tint the stage.
+    local frame=$'\e[0m'
     if [[ -n $BG || -n ${BG_FROM:-} ]]; then
         # every row opens with its own cursor move, so the row newlines have to
         # go too: a written newline scrolls the screen (see appear.sh)
@@ -417,13 +419,13 @@ draw() {
         slines=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" -v NOBG=1 \
             -v HASKEY=1 -v KEYFLOOD=1 -v KEYR=0 -v KEYG=0 -v KEYB=0 \
             -f "$here/lib/render.awk" "$plan" "${files[@]}" | tr -d "\036\r\n")
-        frame+=$slines
+        frame+=$'\e[0m'$slines
     fi
     frame+=$(_dialogue_frame)   # the box lives over the scene, not in it
     # The strip comes last: it sits on the box's own bottom text row, and the box
     # repaints every row of itself, so anything drawn before it is wiped.
     frame+=$(_buttons_frame)
-    printf '%s' "$frame"
+    printf '%s\033[0m' "$frame"
 }
 
 # A blank stage, as a frame: every row cleared, each with its own cursor move.
@@ -1329,7 +1331,7 @@ _button_menu() {
                 out+=$'\e'"[${BUTTON_ROW};${col}H"$BOX_BODY$BOX_BUTTON"$label"
             fi
         done
-        printf '%s' "$out"
+        printf '%s\033[0m' "$out"
         _prompt_key
         case $REPLY in
             # Escape closes the strip; up does not.  Closing on up made the very
@@ -1655,7 +1657,7 @@ _dlg_text_rows() {
         fi
         out+="│"
     done
-    printf '%s' "$out"
+    printf '%s\033[0m' "$out"
 }
 
 _typewriter() {
@@ -2370,7 +2372,7 @@ _buttons_frame() {
     out+=$'\e'"[${BUTTON_ROW};${C_SAVE}H"$BOX_BUTTON"Save"
     out+=$'\e'"[${BUTTON_ROW};${C_LOAD}H"$BOX_BUTTON"Load"
     out+=$'\e'"[${BUTTON_ROW};${C_SETTINGS}H"$BOX_BUTTON"Settings"
-    printf '%s' "$out"
+    printf '%s\033[0m' "$out"
 }
 
 # draw_dialogue [NAME] [TEXT] -- paint the box over the scene.  With no
@@ -2593,7 +2595,7 @@ _dialogue_frame() {
     # of a typewriter line, a repaint after a dialog closes.  Painting it
     # separately means the next box paint wipes it.
     out+=$(_buttons_frame)
-    printf '%s' "$out"
+    printf '%s\033[0m' "$out"
 }
 
 # ---- main ------------------------------------------------------------------
