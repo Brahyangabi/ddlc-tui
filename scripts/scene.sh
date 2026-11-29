@@ -138,6 +138,7 @@ scene.sh vocabulary -- a scene file is one directive per line
   pose CHAR POSE          swap her art in place, without moving her.  POSE is a
                           file in her sprite folder.  Also writable inline:
                             natsuki pose HandsOnWaist2
+                            natsuki pose y18 monika pose mon7
                             natsuki pose HandsOnWaist2: It's not like I made
                           the second one changes pose and says the line in the
                           same breath, which is how DDLC does it.
@@ -2297,8 +2298,10 @@ v_pose() {
             RS_VAR[$who]=$REPLY
             return 0
         fi
-        # nothing to repaint while she is hidden; unhide will draw the new art
-        [[ -z ${HIDDEN[$who]:-} ]] && draw
+        # A batch postpones painting until all visible pose changes are applied.
+        if [[ -z ${HIDDEN[$who]:-} ]]; then
+            if (( ${POSE_BATCH:-0} )); then POSE_BATCH_DIRTY=1; else draw; fi
+        fi
         return 0
     fi
     if ! on_screen "$name"; then
@@ -2324,9 +2327,20 @@ v_pose() {
         return 0
     fi
     A_VAR[$name]=$REPLY
-    draw
+    if (( ${POSE_BATCH:-0} )); then POSE_BATCH_DIRTY=1; else draw; fi
 }
 
+# Each triplet is a normal pose operation, including missing-art warnings,
+# hidden actors and replay state, but the entire group gets only one repaint.
+v_pose_group() {
+    local POSE_BATCH=1 POSE_BATCH_DIRTY=0
+    while (( $# >= 3 )); do
+        v_pose "$1" "$3"
+        shift 3
+    done
+    if (( POSE_BATCH_DIRTY && ! FASTFORWARD )); then draw; fi
+    return 0
+}
 
 v_pause() {
     local ms=${1:-400}
@@ -2800,6 +2814,14 @@ _run_line() {
     if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+hide:[[:space:]]*(.*)$ ]]; then
         SAY_HIDE_NEXT=1
         v_say "${BASH_REMATCH[1]}: ${BASH_REMATCH[2]}"
+        return 0
+    fi
+    # Two or more CHAR pose POSE triplets, with no dialogue, share one redraw.
+    local _pose_group_re='^([A-Za-z0-9_]+[[:space:]]+pose[[:space:]]+[^:[:space:]]+[[:space:]]+)+[A-Za-z0-9_]+[[:space:]]+pose[[:space:]]+[^:[:space:]]+$'
+    if [[ $line =~ $_pose_group_re ]]; then
+        local -a _pose_group=()
+        read -r -a _pose_group <<< "$line"
+        v_pose_group "${_pose_group[@]}"
         return 0
     fi
     if [[ $line =~ ^([A-Za-z0-9_]+)[[:space:]]+pose[[:space:]]+([^:[:space:]]+)([[:space:]]+([^:[:space:]]+))?$ ]]; then

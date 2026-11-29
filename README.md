@@ -160,7 +160,9 @@ and return afterwards, unless a new `cast` has replaced the layout. `behind`
 intentionally overlaps two visible characters and draws the first behind the
 second. `hide`/`unhide` affect visibility; `veil`/`unveil` affect the displayed
 name. A pose can be set before a character appears or on the same line as
-speech. `next FILE` hands off to another scene.
+speech. To change several poses at once, use a line such as
+`natsuki pose y18 monika pose mon7`; the scene redraws after both changes.
+`next FILE` hands off to another scene.
 
 Music tracks are addressed by number: `playmusic 1.02` resolves the corresponding
 file in `music/`. `stopmusic` cuts immediately; `fadeoutmusic` fades to silence
