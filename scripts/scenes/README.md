@@ -31,10 +31,26 @@ is exported at the wrong size.
 
 `poem act1` opens the Act 1 poem screen using the current background and music.
 It shows three wandering idle stickers and ten randomly chosen words in two
-columns. Arrow keys highlight words; Enter and Space do not choose one yet.
-The screen stays open until the player quits with q or Escape; word scoring
-and the 20-word ending are not implemented yet. In `--no-wait` or non-terminal
-capture mode it draws once and returns. Other act variants are reserved for later.
+columns. Arrow keys highlight a word; Enter or Space chooses it, adds its three
+scores and presents new words. After 20 choices the scene continues. q or Escape
+quits without recording an unfinished poem. In `--no-wait` or non-terminal
+capture mode it draws once and returns without recording a result. Other act
+variants are reserved for later.
+
+The latest completed Act 1 poem's scores and winner are saved under
+`filesystem/game/poem-act1.txt` (or `DDLC_FS_DIR/game/poem-act1.txt`). They
+survive scene changes, and save slots snapshot and restore them. A new game
+clears them. Each completed poem replaces the previous poem's result; ties go
+to Sayori, then Natsuki, then Yuri for now.
+
+Use `route` for the scene following a poem, with one line per possible winner:
+
+    route natsuki third-scene-natsuki-day-1.txt
+    route yuri third-scene-yuri-day-1.txt
+    route sayori third-scene-sayori-day-1.txt
+
+Only the winning route is opened, and it takes over immediately like `next`.
+If no poem has been completed, the runner warns and continues instead.
 
 ## Dialogue
 

@@ -115,7 +115,8 @@ scene.sh vocabulary -- a scene file is one directive per line
                           settles to idle; waits for space/enter
   text TEXT               narration -- also waits
   pause MS                wait
-  poem act1               show the Act 1 poem screen (word selection is not built yet)
+  poem act1               choose 20 words and save their Act 1 poem scores
+  route CHAR FILE         jump to FILE if CHAR won the most recent poem
   playmusic NN            start a track: NN is the number in the music folder,
                           so playmusic 1.02 plays "1.02 Ohayou Sayori!.ogg".
                           Anything already playing fades out first, then the
@@ -1287,6 +1288,7 @@ _handle_load() {
     scene=$(save_scene_path "$slot") || { _repaint_frame; return 0; }
     line=$(save_field "$slot" line) || { _repaint_frame; return 0; }
     [[ -r $scene ]] || { warn "save $slot points at a scene that is not here: $scene"; _repaint_frame; return 0; }
+    save_restore_poem "$slot" || warn "could not restore poem scores from save $slot"
     printf '%s' "$(_prompt_erase)"
     draw
     _scene_fade
@@ -1804,6 +1806,25 @@ v_next() {
     SCENE_NEXT=$to
 }
 
+# Route directives form a group: only the winner's target is opened. Once it
+# matches, stop this scene immediately so later route lines cannot override it.
+ROUTE_HANDOFF=0 ROUTE_MISSING_WARNED=0
+v_route() {
+    local character=${1:-} file=${2:-} winner
+    character=${character,,}
+    case $character in sayori|natsuki|yuri) ;; *) die "route wants sayori, natsuki or yuri" ;; esac
+    [[ -n $file ]] || die "route wants a character and scene file"
+    (( FASTFORWARD )) && return 0
+    winner=$(poem_result_field winner || true)
+    if [[ -z $winner ]]; then
+        if (( ! ROUTE_MISSING_WARNED )); then warn "route: no completed poem result"; ROUTE_MISSING_WARNED=1; fi
+        return 0
+    fi
+    [[ $winner == "$character" ]] || return 0
+    v_next "$file"
+    ROUTE_HANDOFF=1
+}
+
 v_playmusic() {
     local track=${1:-}
     [[ -n $track ]] || die "playmusic wants a track number, like 1.02"
@@ -1843,9 +1864,8 @@ _poem_draw() {
 # separate each word. Skip anything outside a cropped terminal.
 _poem_words_draw() {
     local i row col word colour max_width
-    # Placeholder until selecting a word advances the poem counter.
     if (( ROWS >= 5 && COLS > 136 )); then
-        printf '\033[5;130H\033[0m\033[38;2;255;255;255m1/20\033[0m'
+        printf '\033[5;130H\033[0m\033[38;2;255;255;255m%d/20\033[0m' "$(( POEM_COUNT + 1 ))"
     fi
     for (( i=0; i<${#POEM_WORDS[@]}; i++ )); do
         row=$(( 12 + (i % 5) * 5 ))
@@ -1862,33 +1882,51 @@ _poem_words_draw() {
     done
 }
 
+# Draw ten unused words without replacement for this turn. The pool and scores
+# are local to v_poem and visible here through Bash's dynamic scoping.
+_poem_refresh_words() {
+    local word n j pick tmp
+    local -a available=()
+    for word in "${word_pool[@]}"; do
+        [[ -n ${POEM_USED[$word]:-} ]] || available+=("$word")
+    done
+    POEM_WORDS=()
+    n=${#available[@]}
+    for (( j=0; j<10 && j<n; j++ )); do
+        pick=$(( j + RANDOM % (n - j) ))
+        tmp=${available[$j]}; available[$j]=${available[$pick]}; available[$pick]=$tmp
+        POEM_WORDS+=("${available[$j]}")
+    done
+    POEM_SELECTED=-1
+}
+
 v_poem() {
     local act=${1:-} name path col=2 width key now next_x right_limit direction changed
     [[ $act == act1 ]] || { warn "poem: unknown variant '$act' (available: act1)"; return 0; }
     (( FASTFORWARD )) && return 0
-    local -A POEM_FILE=() POEM_X=() POEM_WIDTH=() POEM_AIR=() POEM_DUE=() seen_words=()
+    local -A POEM_FILE=() POEM_X=() POEM_WIDTH=() POEM_AIR=() POEM_DUE=()
+    local -A POEM_S=() POEM_N=() POEM_Y=() POEM_USED=()
     local -a POEM_WORDS=() word_pool=()
-    local POEM_SELECTED=-1 word points n j tmp
-    # Each CSV row is word,sayori,natsuki,yuri. Keep the score columns for
-    # later; for now choose ten different words without replacement.
+    local POEM_SELECTED=-1 POEM_COUNT=0 score_s=0 score_n=0 score_y=0
+    local word s n y extra
+    # Each CSV row is word,sayori,natsuki,yuri; validate before arithmetic.
     if [[ -r $here/lib/poemwords.txt ]]; then
-        while IFS=, read -r word points; do
-            word=${word%$'\r'}
-            [[ -n $word && $word != \#* && -n $points ]] || continue
-            [[ -n ${seen_words[$word]:-} ]] && continue
-            seen_words[$word]=1
+        while IFS=, read -r word s n y extra || [[ -n $word ]]; do
+            y=${y%$'\r'}
+            [[ -n $word && $word != \#* && -z $extra ]] || continue
+            [[ $s =~ ^[0-9]+$ && $n =~ ^[0-9]+$ && $y =~ ^[0-9]+$ ]] || continue
+            [[ -n ${POEM_S[$word]:-} ]] && continue
+            POEM_S[$word]=$((10#$s)); POEM_N[$word]=$((10#$n)); POEM_Y[$word]=$((10#$y))
             word_pool+=("$word")
         done < "$here/lib/poemwords.txt"
     else
         warn "poem: missing word list $here/lib/poemwords.txt"
     fi
-    n=${#word_pool[@]}
-    for (( j=0; j<10 && j<n; j++ )); do
-        local pick=$(( j + RANDOM % (n - j) ))
-        tmp=${word_pool[$j]}; word_pool[$j]=${word_pool[$pick]}; word_pool[$pick]=$tmp
-        POEM_WORDS+=("${word_pool[$j]}")
-    done
-    (( n >= 10 )) || warn "poem: word list has fewer than ten distinct words"
+    if (( ${#word_pool[@]} < 20 )); then
+        warn "poem: need at least 20 distinct scored words"
+        return 0
+    fi
+    _poem_refresh_words
     _now; now=$NOW
     for name in sayori natsuki yuri; do
         path=$_SPRITE_DIR/poems/${name}1.ans
@@ -1951,7 +1989,27 @@ v_poem() {
                         _tty_restore; exit 0
                     fi
                     ;;
-                # Enter and Space intentionally do nothing until choices exist.
+                ''|' '|$'\r'|$'\n')
+                    if (( POEM_SELECTED >= 0 && POEM_SELECTED < ${#POEM_WORDS[@]} )); then
+                        word=${POEM_WORDS[$POEM_SELECTED]}
+                        score_s=$(( score_s + POEM_S[$word] ))
+                        score_n=$(( score_n + POEM_N[$word] ))
+                        score_y=$(( score_y + POEM_Y[$word] ))
+                        POEM_USED[$word]=1
+                        POEM_COUNT=$(( POEM_COUNT + 1 ))
+                        music_sfx select1
+                        if (( POEM_COUNT == 20 )); then
+                            if ! poem_write_result "$score_s" "$score_n" "$score_y"; then
+                                poem_clear_result || true
+                                warn "poem: could not save scores"
+                            fi
+                            _tty_restore
+                            return 0
+                        fi
+                        _poem_refresh_words
+                        changed=1
+                    fi
+                    ;;
             esac
         fi
         _now; now=$NOW
@@ -2569,6 +2627,7 @@ _run_line() {
         playmusic)  v_playmusic $rest ;;
         stopmusic)  v_stopmusic ;;
         poem)       v_poem $rest ;;
+        route)      v_route $rest ;;
         unveil)     v_unveil $rest ;;
         veil)       v_veil $rest ;;
         hide)       v_hide $rest ;;
@@ -2609,6 +2668,7 @@ while IFS= read -r line || [[ -n $line ]]; do
         _repaint_frame
     fi
     _run_line "$line"
+    (( ROUTE_HANDOFF )) && break
 done < "$SCENE"
 
 # ---- hand over to the next scene ------------------------------------------

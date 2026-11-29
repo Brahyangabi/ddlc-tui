@@ -31,6 +31,7 @@
 # ---------------------------------------------------------------------------
 [[ -n ${_DDLC_SAVES_SOURCED:-} ]] && return 0
 _DDLC_SAVES_SOURCED=1
+. "$(dirname -- "${BASH_SOURCE[0]}")/poem.sh"
 
 SAVE_SLOTS=56
 
@@ -108,6 +109,13 @@ save_write() {
         printf 'line=%s\n' "$line"
         printf 'name=%s\n' "$name"
         printf 'music=%s\n' "$music"
+        # A save must keep the poem result from that moment, not whichever
+        # poem was completed most recently in a different playthrough.
+        local girl score
+        for girl in sayori natsuki yuri; do
+            score=$(poem_result_field "$girl" 2>/dev/null || true)
+            printf 'poem_%s=%s\n' "$girl" "$score"
+        done
         printf 'when=%s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)"
     } > "$p" 2>/dev/null || return 1
     return 0
@@ -122,6 +130,20 @@ save_field() {
         [[ $k == "${2-}" ]] && { printf '%s\n' "$v"; return 0; }
     done < "$p"
     return 1
+}
+
+# Restore the snapshot, or clear it for a save from before any poem (including
+# older saves which have no poem fields). Never execute contents of a save file.
+save_restore_poem() {
+    local slot=$1 s n y
+    s=$(save_field "$slot" poem_sayori || true)
+    n=$(save_field "$slot" poem_natsuki || true)
+    y=$(save_field "$slot" poem_yuri || true)
+    if [[ $s =~ ^[0-9]+$ && $n =~ ^[0-9]+$ && $y =~ ^[0-9]+$ ]]; then
+        poem_write_result "$s" "$n" "$y"
+    else
+        poem_clear_result
+    fi
 }
 
 # The scene path a save points at, resolved for the machine it is read on: an
