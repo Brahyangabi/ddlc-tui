@@ -20,7 +20,9 @@ screen and the runtime works out where they stand and how they move:
 Characters are positioned by how many of them are on screen, the way DDLC does
 it: one is centred, two are left and right, three fill left/centre/right, four
 spread across.  Adding or removing one re-places everyone else, and the ones
-that move slide rather than jump.
+that move slide rather than jump. When someone `intrude`s, visible characters
+move a little away from her entrance side (as far as the screen permits), then
+return when `stopintrude` is used. A new `cast` layout replaces those positions.
 
 Use `sayori behind natsuki` when both characters are visible to slide Sayori
 slightly to Natsuki's left and deliberately draw her behind Natsuki. They stay

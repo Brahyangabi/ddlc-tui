@@ -212,6 +212,8 @@ SPOKE_DREW=0
 # so a character can have a base scale that applies to every appearance.  Keyed
 # by character name; a missing key means 1.
 declare -A BASE_SCALE=() ENTER_SIDE=() ENTER_POS=()
+# Per-intruder offsets applied to other characters, keyed by intruder|actor.
+declare -A INTRUDE_DELTA=()
 declare -A S_POS=() S_ALPHA=() S_SCALE=()
 declare -A T_POS=() T_ALPHA=() T_SCALE=()
 # a temporary vertical offset in rows, for a hop.  Not animation state: it is
@@ -714,6 +716,8 @@ v_bg() {
 }
 
 v_cast() {
+    # An explicit new layout supersedes temporary intrusion offsets.
+    INTRUDE_DELTA=()
     # A new cast layout ends any previous intentional overlap.
     BEHIND=()
     local name i=0 n=${#@} pos
@@ -797,6 +801,7 @@ v_cast() {
 
 clear_cast() {
     BEHIND=()
+    INTRUDE_DELTA=()
     local name
     snapshot
     for name in "${!A_VAR[@]}"; do
@@ -883,10 +888,13 @@ _edge_pos() {   # _edge_pos SIDE CHAR -> fraction that puts her fully off screen
 # Two characters overlap when their drawn columns do.  These are the cells the
 # renderer will actually paint, so "fits" means "does not overlap anyone else".
 _sprite_cells() {   # _sprite_cells CHAR -> "first last" columns of her ink
-    local name=$1 key w x
+    local name=$1 key w x pos=${A_POS[$1]}
     key=${A_VAR[$name]}
     w=$(sprite_width "$key" "$key")
-    x=$(awk -v p="${A_POS[$name]}" -v c="$COLS" 'BEGIN{ printf "%d", p * c + 1 }')
+    # During an intrusion, other actors are already moving to their targets.
+    # Find the landing position against those targets, not their old positions.
+    [[ ${_SETTLE_TARGET:-0} == 1 ]] && pos=${T_POS[$name]:-$pos}
+    x=$(awk -v p="$pos" -v c="$COLS" 'BEGIN{ printf "%d", p * c + 1 }')
     printf '%s %s\n' "$x" $((x + w - 1))
 }
 
@@ -907,7 +915,7 @@ _fits_at() {   # _fits_at SKIP_NAME POS WIDTH
     read -r x0 x1 <<< "$(_cols_of "$pos" "$w")"
     (( x0 >= 1 && x1 <= COLS - 1 )) || return 1
     for name in "${!A_VAR[@]}"; do
-        [[ $name == "$skip" ]] && continue
+        [[ $name == "$skip" || -n ${HIDDEN[$name]:-} ]] && continue
         [[ ${A_ALPHA[$name]:-0} == 0 ]] && continue
         read -r o0 o1 <<< "$(_sprite_cells "$name")"
         _rects_overlap "$x0" "$x1" "$o0" "$o1" && return 1
@@ -999,7 +1007,7 @@ _settle_pos() {   # _settle_pos CHAR POS FROM_SIDE WIDTH -> fraction
         read -r x0 x1 <<< "$(_cols_of "$p" "$w")"
         cost=0
         for name in "${!A_VAR[@]}"; do
-            [[ $name == "$skip" ]] && continue
+            [[ $name == "$skip" || -n ${HIDDEN[$name]:-} ]] && continue
             [[ ${A_ALPHA[$name]:-0} == 0 ]] && continue
             read -r o0 o1 <<< "$(_sprite_cells "$name")"
             # cells of overlap
@@ -1012,9 +1020,43 @@ _settle_pos() {   # _settle_pos CHAR POS FROM_SIDE WIDTH -> fraction
     printf '%s\n' "$best"
 }
 
+# Shift the visible cast four cells away from the incoming side, clamping at
+# the stage edge. Store each actual offset so nested intrusions can unwind
+# independently without undoing unrelated movements.
+_intrude_make_room() {
+    local intruder=$1 side=$2 actor width dest delta key
+    for actor in "${!A_VAR[@]}"; do
+        [[ $actor == "$intruder" || -n ${HIDDEN[$actor]:-} ]] && continue
+        on_screen "$actor" || continue
+        width=$(sprite_width "${A_VAR[$actor]}" "${A_VAR[$actor]}")
+        read -r dest delta <<< "$(awk -v p="${A_POS[$actor]}" -v c="$COLS" -v w="$width" -v s="$side" 'BEGIN {
+            x=p*c; y=x
+            if (s == "left") { limit=c-1-w; if (limit>x) { y=x+4; if (y>limit) y=limit } }
+            else if (x>0) { y=x-4; if (y<0) y=0 }
+            printf "%.8f %.8f", y/c, (y-x)/c
+        }')"
+        key="$intruder|$actor"
+        INTRUDE_DELTA[$key]=$delta
+        T_POS[$actor]=$dest
+    done
+}
+
+# Restore only the offset caused by this intruder. An explicit cast reset
+# discards these records, so a later exit cannot undo a new staging layout.
+_intrude_restore() {
+    local intruder=$1 key actor delta
+    for key in "${!INTRUDE_DELTA[@]}"; do
+        [[ $key == "$intruder|"* ]] || continue
+        actor=${key#*|}; delta=${INTRUDE_DELTA[$key]}
+        if [[ -n ${A_VAR[$actor]:-} && -n ${A_POS[$actor]:-} ]]; then
+            T_POS[$actor]=$(awk -v p="${A_POS[$actor]}" -v d="$delta" 'BEGIN{printf "%.8f", p-d}')
+        fi
+        unset 'INTRUDE_DELTA[$key]'
+    done
+}
+
 # enter: slide in from an edge to a spot that fits, remembering where she
-# stopped.  `intrude` is enter-then-exit, and `stopintrude` is the exit half on
-# its own, which is what a scene needs when the character stays for dialogue.
+# stopped. Only intrude asks the existing cast to make room.
 v_enter() {
     local name=${1:-} side=${2:-left} pos w settle
     [[ -n $name ]] || die "enter wants a character"
@@ -1032,10 +1074,14 @@ v_enter() {
         ddlc_resolve_sprite "$name" || die "no such sprite: $name"
         _have=$REPLY
     fi
-    if on_screen "$name"; then
+    if on_screen "$name" && [[ -z ${HIDDEN[$name]:-} ]]; then
         die "enter: '$name' is already on screen (use move, or leave first)"
     fi
+    # An intruder can be a previously hidden character. She is visible again
+    # after entering and must be able to slide back out on stopintrude.
+    unset 'HIDDEN[$name]' 'RS_HIDDEN[$name]'
     snapshot
+    if [[ ${INTRUDE_MODE:-0} == 1 ]]; then _intrude_make_room "$name" "$side"; fi
     A_VAR[$name]=$_have
     pos=${POS_HINT:-$(awk -v c="$COLS" 'BEGIN{printf "%.4f", 0.5}')}
     w=$(sprite_width "$_have" "$_have")
@@ -1044,6 +1090,7 @@ v_enter() {
     A_ALPHA[$name]=1; A_SCALE[$name]=$SPEAK_IDLE
     S_ALPHA[$name]=1; S_SCALE[$name]=$SPEAK_IDLE
     S_POS[$name]=${A_POS[$name]}
+    local _SETTLE_TARGET=${INTRUDE_MODE:-0}
     settle=$(_settle_pos "$name" "$pos" "$side" "$w")
     T_POS[$name]=$settle
     T_ALPHA[$name]=1; T_SCALE[$name]=$SPEAK_IDLE
@@ -1059,6 +1106,7 @@ v_exit() {
     on_screen "$name" || return 0
     [[ -n $side ]] || side=${ENTER_SIDE[$name]:-right}
     snapshot
+    _intrude_restore "$name"
     T_POS[$name]=$(_edge_pos "$side" "$name")
     T_ALPHA[$name]=${A_ALPHA[$name]}
     T_SCALE[$name]=${A_SCALE[$name]}
@@ -1078,14 +1126,22 @@ v_intrude() {
         if [[ $side == left ]]; then hint=0.08; else hint=1.0; fi
     fi
     # `stopintrude` sends her back out; she stays put until the script says so.
-    POS_HINT=$hint v_enter "$name" "$side"
+    POS_HINT=$hint INTRUDE_MODE=1 v_enter "$name" "$side"
 }
 
 # stopintrude: she is on screen from an earlier `enter` and now leaves.  Use
 # this instead of `intrude` when she has dialogue while she is there.
 v_stopintrude() {
     local name=${1:-} side=${2:-}
-    v_exit "$name" "$side"
+    if on_screen "$name" && [[ -z ${HIDDEN[$name]:-} ]]; then
+        v_exit "$name" "$side"
+    else
+        # An intruder may already have been hidden before stopintrude. The
+        # remaining cast still needs to return even though she cannot slide out.
+        snapshot
+        _intrude_restore "$name"
+        tween "$MOVE_MS"
+    fi
 }
 
 # Slide one character slightly left of another and render her behind the target.

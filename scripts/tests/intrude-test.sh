@@ -15,7 +15,7 @@ PY
 # Use the real settlement logic while observing the position passed to enter.
 source "$tmp/functions.sh"
 COLS=197 FASTFORWARD=0
-declare -A A_VAR=() A_ALPHA=()
+declare -A A_VAR=() A_ALPHA=() HIDDEN=()
 v_enter() { _settle_pos "$1" "$POS_HINT" "$2" 30; }
 left=$(v_intrude sayori)
 read -r first last <<< "$(_cols_of "$left" 30)"
