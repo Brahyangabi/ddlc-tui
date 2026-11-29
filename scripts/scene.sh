@@ -1319,14 +1319,14 @@ _button_menu() {
         # redraw just the strip, with the chosen button picked out
         _button_cols
         # Clear only the strip, never the wall or background beyond the box.
-        out=$'\e'"[${BUTTON_ROW};${BUTTON_CLEAR_COL}H"$BOX_BLACK$(_blank "$BUTTON_CLEAR_LEN")
+        out=$'\e'"[${BUTTON_ROW};${BUTTON_CLEAR_COL}H"$BOX_BODY$(_blank "$BUTTON_CLEAR_LEN")
         local i label col
         for i in 0 1 2; do
             case $i in 0) label=Save; col=$C_SAVE ;; 1) label=Load; col=$C_LOAD ;; *) label=Settings; col=$C_SETTINGS ;; esac
             if (( i == BUTTON_SEL )); then
-                out+=$'\e'"[${BUTTON_ROW};${col}H"$BOX_BLACK$BOX_WHITE"$label"
+                out+=$'\e'"[${BUTTON_ROW};${col}H"$BOX_BODY$BOX_TEXT$'\e[1m\e[4m'"$label"$'\e[22m\e[24m'
             else
-                out+=$'\e'"[${BUTTON_ROW};${col}H"$BOX_BLACK$BOX_PINK"$label"
+                out+=$'\e'"[${BUTTON_ROW};${col}H"$BOX_BODY$BOX_BUTTON"$label"
             fi
         done
         printf '%s' "$out"
@@ -1380,7 +1380,7 @@ _prompt_settings() {
 _notify() {
     local msg=${1-} row=$(( BOX_T + 2 ))
     printf '%s[%d;%dH%s%s%s%s' "$ESC" "$row" $(( BOX_L + 3 )) \
-        "$BOX_BLACK$BOX_WHITE" "$msg" "$ESC[0m" "$(_blank 1)"
+        "$BOX_BODY$BOX_TEXT" "$msg" "$ESC[0m" "$(_blank 1)"
     sleep 1.2
 }
 
@@ -1642,13 +1642,13 @@ _dlg_text_rows() {
     local row i line seg out="" n=${#DLG_OVERRIDE[@]}
     for (( row = BOX_T + 1; row < BOX_B; row++ )); do
         i=$(( row - BOX_T ))                     # 1..BODY_H-1
-        out+=$'\e'"[${row};${BOX_L}H"$BOX_BLACK$BOX_PINK"│"
+        out+=$'\e'"[${row};${BOX_L}H"$BOX_BODY$BOX_PINK"│"
         if (( i == 1 )); then
             out+=$(_blank "$BODY_W")
         elif (( i - 1 <= n )); then
             line=${DLG_OVERRIDE[$(( i - 2 ))]}
             seg=$(( $(_cells "$line") + 2 ))
-            out+="  "$BOX_WHITE"$(_dlg_style "$line" "${DLG_ITALIC[$(( i - 2 ))]:-}")"$BOX_PINK
+            out+="  "$BOX_TEXT"$(_dlg_style "$line" "${DLG_ITALIC[$(( i - 2 ))]:-}")"$BOX_PINK
             (( seg < BODY_W )) && out+=$(_blank $(( BODY_W - seg )))
         else
             out+=$(_blank "$BODY_W")
@@ -2248,6 +2248,11 @@ DIALOG_BOTTOM=1   # background rows kept clear underneath: right on the floor
 BOX_PINK=$'\e[38;2;255;106;193m'
 BOX_WHITE=$'\e[38;2;245;245;245m'
 BOX_BLACK=$'\e[48;2;0;0;0m'
+BOX_BODY=$'\e[48;2;255;182;215m'
+BOX_TEXT=$'\e[38;2;55;22;46m'
+BOX_BUTTON=$'\e[38;2;145;25;90m'
+PLATE_BG=$'\e[48;2;255;255;255m'
+PLATE_TEXT=$'\e[38;2;55;22;46m'
 
 _blank() { local n=${1:-0} out=""; while ((n-- > 0)); do out+=" "; done; printf '%s' "$out"; }
 # Erase a row back to the terminal's own colours.  Writing black-background
@@ -2360,13 +2365,11 @@ _buttons_frame() {
     (( BUTTON_ROW )) || return 0
     _button_cols
     local out=""
-    # The label strip is cleared to the box's own black first: it sits on a text
-    # row, and a line of dialogue showing through the middle of "Settings"
-    # reads as corruption rather than as a toolbar.
-    out+=$'\e'"[${BUTTON_ROW};${BUTTON_CLEAR_COL}H"$BOX_BLACK$(_blank "$BUTTON_CLEAR_LEN")
-    out+=$'\e'"[${BUTTON_ROW};${C_SAVE}H"$BOX_PINK"Save"
-    out+=$'\e'"[${BUTTON_ROW};${C_LOAD}H"$BOX_PINK"Load"
-    out+=$'\e'"[${BUTTON_ROW};${C_SETTINGS}H"$BOX_PINK"Settings"
+    # Clear the strip to the same pink as the box, not the old black.
+    out+=$'\e'"[${BUTTON_ROW};${BUTTON_CLEAR_COL}H"$BOX_BODY$(_blank "$BUTTON_CLEAR_LEN")
+    out+=$'\e'"[${BUTTON_ROW};${C_SAVE}H"$BOX_BUTTON"Save"
+    out+=$'\e'"[${BUTTON_ROW};${C_LOAD}H"$BOX_BUTTON"Load"
+    out+=$'\e'"[${BUTTON_ROW};${C_SETTINGS}H"$BOX_BUTTON"Settings"
     printf '%s' "$out"
 }
 
@@ -2547,19 +2550,19 @@ _dialogue_frame() {
     # whole rest of the row.
     if (( plate > 0 )); then
         # The rows were just repainted with the background above, so the plate is
-        # drawn straight over them.  Only its own cells turn black; the rest of
-        # the row keeps the art.
+        # drawn straight over them. Only the plate's interior is white; the
+        # rest of the row keeps the art. Dark text stays readable on white.
         out+=$'\e'"[${PLATE_T};${BOX_L}H"
         out+=$BOX_BLACK$BOX_WHITE"┌"$(_dash $(( PLATE_W - 2 )))"┐"
         out+=$'\e'"[${NAME_T};${BOX_L}H"
-        out+=$BOX_BLACK$BOX_WHITE"│ "$shown_name$BOX_BLACK" │"
+        out+=$BOX_BLACK$BOX_WHITE"│"$PLATE_BG$PLATE_TEXT" $shown_name "$BOX_BLACK$BOX_WHITE"│"
     fi
 
     # Every row is exactly BOX_W cells.  Getting this wrong is invisible on the
     # left and glaring on the right: the rules stop short and the right wall
     # looks like it drifts outwards.
     for (( row = BOX_T; row <= BOX_B; row++ )); do
-        out+=$'\e'"[${row};${BOX_L}H"$BOX_BLACK$BOX_PINK
+        out+=$'\e'"[${row};${BOX_L}H"$BOX_BODY$BOX_PINK
         if (( row == BOX_T )); then
             if (( plate > 0 && PLATE_W >= 2 && PLATE_W < BOX_W )); then
                 # The name plate's two vertical sides join the box's top rule.
@@ -2577,7 +2580,7 @@ _dialogue_frame() {
             elif (( i - 1 <= ${#lines[@]} )); then
                 line=${lines[$(( i - 2 ))]}
                 seg=$(( $(_cells "$line") + 2 ))
-                out+="│  "$BOX_WHITE"$(_dlg_style "$line" "${DLG_ITALIC[$(( i - 2 ))]:-}")"$BOX_PINK
+                out+="│  "$BOX_TEXT"$(_dlg_style "$line" "${DLG_ITALIC[$(( i - 2 ))]:-}")"$BOX_PINK
                 (( seg < BODY_W )) && out+=$(_blank $(( BODY_W - seg )))
                 out+="│"
             else
