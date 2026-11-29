@@ -1848,7 +1848,12 @@ _poem_draw() {
     for name in sayori natsuki yuri; do
         path=${POEM_FILE[$name]:-}
         [[ -n $path ]] || continue
-        row=$(( ROWS - FILE_H[$path] + 1 - ${POEM_AIR[$name]} ))
+        local lift=${POEM_IDLE_AIR[$name]:-0} stage=${POEM_HOP_STAGE[$name]:-0}
+        if (( stage )); then
+            path=${POEM_HOP_FILE[$name]:-$path}
+            case $stage in 1|3) lift=1 ;; 2) lift=3 ;; esac
+        fi
+        row=$(( ROWS - FILE_H[$path] + 1 - lift ))
         (( row < 1 )) && row=1
         sticker_files+=("$path")
         i=$(( i + 1 ))
@@ -1868,7 +1873,9 @@ _poem_draw() {
 _poem_words_draw() {
     local i row col word colour max_width
     if (( ROWS >= 5 && COLS > 136 )); then
-        printf '\033[5;130H\033[0m\033[38;2;255;255;255m%d/20\033[0m' "$(( POEM_COUNT + 1 ))"
+        local display_count=$(( POEM_COUNT + 1 ))
+        (( display_count > 20 )) && display_count=20
+        printf '\033[5;130H\033[0m\033[38;2;255;255;255m%d/20\033[0m' "$display_count"
     fi
     for (( i=0; i<${#POEM_WORDS[@]}; i++ )); do
         row=$(( 12 + (i % 5) * 5 ))
@@ -1907,11 +1914,12 @@ v_poem() {
     local act=${1:-} name path col=2 width key now next_x right_limit direction changed
     [[ $act == act1 ]] || { warn "poem: unknown variant '$act' (available: act1)"; return 0; }
     (( FASTFORWARD )) && return 0
-    local -A POEM_FILE=() POEM_X=() POEM_WIDTH=() POEM_AIR=() POEM_DUE=()
+    local -A POEM_FILE=() POEM_HOP_FILE=() POEM_X=() POEM_WIDTH=()
+    local -A POEM_IDLE_AIR=() POEM_DUE=() POEM_HOP_STAGE=() POEM_HOP_DUE=()
     local -A POEM_S=() POEM_N=() POEM_Y=() POEM_USED=()
     local -a POEM_WORDS=() word_pool=()
-    local POEM_SELECTED=-1 POEM_COUNT=0 score_s=0 score_n=0 score_y=0
-    local word s n y extra
+    local POEM_SELECTED=-1 POEM_COUNT=0 POEM_DONE=0 score_s=0 score_n=0 score_y=0
+    local word s n y extra winner hop_path active_hops
     # Each CSV row is word,sayori,natsuki,yuri; validate before arithmetic.
     if [[ -r $here/lib/poemwords.txt ]]; then
         while IFS=, read -r word s n y extra || [[ -n $word ]]; do
@@ -1939,6 +1947,13 @@ v_poem() {
             _measure "$path"
             width=$(awk -v w="${FILE_W[$path]}" 'BEGIN { printf "%d", w }')
             POEM_FILE[$name]=$path
+            hop_path=$_SPRITE_DIR/poems/${name}hop1.ans
+            if [[ -r $hop_path ]]; then
+                _measure "$hop_path"
+                POEM_HOP_FILE[$name]=$hop_path
+            else
+                warn "poem: missing hop sticker $hop_path -- using idle art"
+            fi
         else
             warn "poem: missing sticker $path"
         fi
@@ -1948,7 +1963,9 @@ v_poem() {
             natsuki) POEM_X[$name]=$(( col + 10 )) ;;
             yuri)    POEM_X[$name]=$(( col + 20 )) ;;
         esac
-        POEM_AIR[$name]=0
+        POEM_IDLE_AIR[$name]=0
+        POEM_HOP_STAGE[$name]=0
+        POEM_HOP_DUE[$name]=0
         # A fresh random deadline for each girl, strictly under 15 seconds.
         POEM_DUE[$name]=$(( now + (200 + RANDOM % 13801) * 1000 ))
         col=$(( col + width + 2 ))
@@ -1993,7 +2010,7 @@ v_poem() {
                     fi
                     ;;
                 ''|' '|$'\r'|$'\n')
-                    if (( POEM_SELECTED >= 0 && POEM_SELECTED < ${#POEM_WORDS[@]} )); then
+                    if (( ! POEM_DONE && POEM_SELECTED >= 0 && POEM_SELECTED < ${#POEM_WORDS[@]} )); then
                         word=${POEM_WORDS[$POEM_SELECTED]}
                         score_s=$(( score_s + POEM_S[$word] ))
                         score_n=$(( score_n + POEM_N[$word] ))
@@ -2001,16 +2018,28 @@ v_poem() {
                         POEM_USED[$word]=1
                         POEM_COUNT=$(( POEM_COUNT + 1 ))
                         music_sfx select2
+                        # Only the girl who earned three points reacts. The
+                        # hop overrides the visible idle hop, but not its timer.
+                        winner=""
+                        if (( POEM_S[$word] == 3 )); then winner=sayori
+                        elif (( POEM_N[$word] == 3 )); then winner=natsuki
+                        elif (( POEM_Y[$word] == 3 )); then winner=yuri
+                        fi
+                        if [[ -n $winner && -n ${POEM_FILE[$winner]:-} ]]; then
+                            _now
+                            POEM_HOP_STAGE[$winner]=1
+                            POEM_HOP_DUE[$winner]=$(( NOW + 140000 ))
+                        fi
                         if (( POEM_COUNT == 20 )); then
                             if ! poem_write_result "$score_s" "$score_n" "$score_y"; then
                                 poem_clear_result || true
                                 warn "poem: could not save scores"
                             fi
-                            music_sfx_finish
-                            _tty_restore
-                            return 0
+                            POEM_DONE=1
+                            POEM_SELECTED=-1
+                        else
+                            _poem_refresh_words
                         fi
-                        _poem_refresh_words
                         changed=1
                     fi
                     ;;
@@ -2019,14 +2048,26 @@ v_poem() {
         _now; now=$NOW
         for name in sayori natsuki yuri; do
             [[ -n ${POEM_FILE[$name]:-} ]] || continue
+            # The word reaction has its own clock: rise one row, reach three,
+            # fall one, then land. Idle timing continues independently.
+            if (( POEM_HOP_STAGE[$name] && now >= POEM_HOP_DUE[$name] )); then
+                POEM_HOP_STAGE[$name]=$(( POEM_HOP_STAGE[$name] + 1 ))
+                (( POEM_HOP_STAGE[$name] > 3 )) && POEM_HOP_STAGE[$name]=0
+                POEM_HOP_DUE[$name]=$(( now + 140000 ))
+                changed=1
+            fi
             (( now >= POEM_DUE[$name] )) || continue
-            if (( POEM_AIR[$name] )); then
-                POEM_AIR[$name]=0
+            if (( POEM_IDLE_AIR[$name] )); then
+                POEM_IDLE_AIR[$name]=0
                 POEM_DUE[$name]=$(( now + (200 + RANDOM % 13801) * 1000 ))
             else
-                # One cell high, two columns sideways. Reflect off the edges
-                # rather than allowing the sprite to cross onto the page.
-                direction=$(( (RANDOM % 2) * 4 - 2 ))
+                # An idle timer firing during a word hop still moves one
+                # column, but cannot add a small jump on top of the big one.
+                if (( POEM_HOP_STAGE[$name] )); then
+                    direction=$(( (RANDOM % 2) * 2 - 1 ))
+                else
+                    direction=$(( (RANDOM % 2) * 4 - 2 ))
+                fi
                 right_limit=$(( page_left - POEM_WIDTH[$name] ))
                 (( right_limit > COLS - POEM_WIDTH[$name] )) && right_limit=$(( COLS - POEM_WIDTH[$name] ))
                 (( right_limit < 1 )) && right_limit=1
@@ -2037,12 +2078,27 @@ v_poem() {
                 (( next_x < 1 )) && next_x=1
                 (( next_x > right_limit )) && next_x=$right_limit
                 POEM_X[$name]=$next_x
-                POEM_AIR[$name]=1
-                POEM_DUE[$name]=$(( now + 220000 ))
+                if (( POEM_HOP_STAGE[$name] )); then
+                    POEM_DUE[$name]=$(( now + (200 + RANDOM % 13801) * 1000 ))
+                else
+                    POEM_IDLE_AIR[$name]=1
+                    POEM_DUE[$name]=$(( now + 220000 ))
+                fi
             fi
             changed=1
         done
         (( changed )) && _poem_draw
+        if (( POEM_DONE )); then
+            active_hops=0
+            for name in sayori natsuki yuri; do
+                (( POEM_HOP_STAGE[$name] )) && active_hops=1
+            done
+            if (( ! active_hops )); then
+                music_sfx_finish
+                _tty_restore
+                return 0
+            fi
+        fi
     done
 }
 
