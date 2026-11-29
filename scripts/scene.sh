@@ -1562,7 +1562,10 @@ _speaking_pose() {
     [[ -n ${A_VAR[$who]:-} ]] || return 1
     local want=$pose
     [[ $pose == */* ]] || want=$who/$pose
-    ddlc_resolve_sprite "$want" || return 1
+    if ! ddlc_resolve_sprite "$want"; then
+        warn "pose: no art called '$pose' for $who -- keeping the current one"
+        return 1
+    fi
     [[ $REPLY == "${A_VAR[$who]}" ]] && return 1
     A_VAR[$who]=$REPLY
     # a replay needs the template kept in step, the same way v_pose does
@@ -1644,7 +1647,7 @@ _dlg_text_rows() {
         elif (( i - 1 <= n )); then
             line=${DLG_OVERRIDE[$(( i - 2 ))]}
             seg=$(( $(_cells "$line") + 2 ))
-            out+="  "$BOX_WHITE"$line"$BOX_PINK
+            out+="  "$BOX_WHITE"$(_dlg_style "$line" "${DLG_ITALIC[$(( i - 2 ))]:-}")"$BOX_PINK
             (( seg < BODY_W )) && out+=$(_blank $(( BODY_W - seg )))
         else
             out+=$(_blank "$BODY_W")
@@ -2428,40 +2431,76 @@ _plate_clear_bg() {
 _dlg_wrap() {
     local wrapw=$(( BODY_W - 4 ))
     (( wrapw < 1 )) && wrapw=1
-    local -a words=() lines=() long=()
-    local plain=${D_TEXT//$'\t'/ }
-    read -r -a words <<< "$plain" || true
-    local cur="" w wc
-    for w in "${words[@]}"; do
-        wc=$(_cells "$w")
-        while (( wc > wrapw )); do
-            long+=("$(_cut "$w" "$wrapw" head)")
-            w=$(_cut "$w" "$wrapw" tail); wc=$(_cells "$w")
-        done
-        if [[ -z $cur ]]; then
-            cur=$w
-        elif (( $(_cells "$cur") + 1 + wc <= wrapw )); then
-            cur+=" $w"
-        else
-            lines+=("$cur"); cur=$w
+    local -a words=() masks=() lines=() line_masks=()
+    local raw=${D_TEXT//$'\t'/ } plain="" mask="" ch tail state=0 i
+    # Only paired asterisks are markup. A lone asterisk stays literal. Keep a
+    # parallel style mask so markers consume no display width or typing time.
+    for (( i=0; i<${#raw}; i++ )); do
+        ch=${raw:i:1}
+        if [[ $ch == '*' ]]; then
+            tail=${raw:i+1}
+            if (( state )); then state=0; continue
+            elif [[ $tail == *'*'* ]]; then state=1; continue
+            fi
         fi
-        if (( ${#long[@]} > 0 )); then
-            lines+=("${long[@]}"); long=()
-            [[ -n $cur ]] && { lines+=("$cur"); cur=""; }
+        plain+=$ch; mask+=$state
+    done
+    local w="" wm="" cur="" cm="" gap
+    for (( i=0; i<${#plain}; i++ )); do
+        ch=${plain:i:1}
+        if [[ $ch == [[:space:]] ]]; then
+            if [[ -n $w ]]; then words+=("$w"); masks+=("$wm"); w=""; wm=""; fi
+        else
+            w+=$ch; wm+=${mask:i:1}
         fi
     done
-    [[ -n $cur ]] && lines+=("$cur")
-    # the box is a fixed height: a long speech is clipped, never grown
-    local room=$(( BODY_H - 1 ))       # text starts on the second inside row
+    [[ -n $w ]] && { words+=("$w"); masks+=("$wm"); }
+    for (( i=0; i<${#words[@]}; i++ )); do
+        w=${words[i]}; wm=${masks[i]}
+        # A long word is split into full-width pieces, without losing styles.
+        while (( ${#w} > wrapw )); do
+            if [[ -n $cur ]]; then lines+=("$cur"); line_masks+=("$cm"); cur=""; cm=""; fi
+            lines+=("${w:0:wrapw}"); line_masks+=("${wm:0:wrapw}")
+            w=${w:wrapw}; wm=${wm:wrapw}
+        done
+        [[ -n $w ]] || continue
+        if [[ -z $cur ]]; then
+            cur=$w; cm=$wm
+        elif (( ${#cur} + 1 + ${#w} <= wrapw )); then
+            gap=0
+            [[ ${cm: -1} == 1 && ${wm:0:1} == 1 ]] && gap=1
+            cur+=" $w"; cm+="$gap$wm"
+        else
+            lines+=("$cur"); line_masks+=("$cm"); cur=$w; cm=$wm
+        fi
+    done
+    [[ -n $cur ]] && { lines+=("$cur"); line_masks+=("$cm"); }
+    local room=$(( BODY_H - 1 ))
     (( room < 1 )) && room=1
     if (( ${#lines[@]} > room )); then
-        lines=("${lines[@]:0:room}")
-        lines[$((room - 1))]+="..."
+        lines=("${lines[@]:0:room}"); line_masks=("${line_masks[@]:0:room}")
+        lines[$((room - 1))]+="..."; line_masks[$((room - 1))]+="000"
     fi
-    DLG_TOP=("${lines[@]}")
+    DLG_TOP=("${lines[@]}"); DLG_ITALIC=("${line_masks[@]}")
 }
 
-declare -a DLG_TOP=() DLG_OVERRIDE=()
+# Emit only the visible characters, changing SGR italic when the mask changes.
+# D_SLANT keeps the existing whole-line `slanted` directive working too.
+_dlg_style() {
+    local text=${1-} mask=${2-} out="" i want active=0
+    for (( i=0; i<${#text}; i++ )); do
+        want=${mask:i:1}; [[ $want == 1 || $D_SLANT == 1 ]] && want=1 || want=0
+        if (( want != active )); then
+            if (( want )); then out+=$'\e[3m'; else out+=$'\e[23m'; fi
+            active=$want
+        fi
+        out+=${text:i:1}
+    done
+    (( active )) && out+=$'\e[23m'
+    printf '%s' "$out"
+}
+
+declare -a DLG_TOP=() DLG_OVERRIDE=() DLG_ITALIC=()
 
 # the box as a string, for callers that are assembling a frame
 _dialogue_frame() {
@@ -2528,11 +2567,7 @@ _dialogue_frame() {
             elif (( i - 1 <= ${#lines[@]} )); then
                 line=${lines[$(( i - 2 ))]}
                 seg=$(( $(_cells "$line") + 2 ))
-                if (( D_SLANT )); then
-                    out+="|  "$BOX_WHITE$'\e[3m'"$line"$'\e[23m'"$BOX_PINK"
-                else
-                    out+="|  "$BOX_WHITE"$line$BOX_PINK"
-                fi
+                out+="|  "$BOX_WHITE"$(_dlg_style "$line" "${DLG_ITALIC[$(( i - 2 ))]:-}")"$BOX_PINK
                 (( seg < BODY_W )) && out+=$(_blank $(( BODY_W - seg )))
                 out+="|"
             else

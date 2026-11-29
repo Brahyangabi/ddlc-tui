@@ -169,6 +169,7 @@ natsuki: ...Ta-daa!
 sayori pose ori13
 monika pose nikaa8
 cast sayori natsuki monika
+unhide monika
 sayori: Uwooooah!
 
 text Natsuki lifts the foil off the tray to reveal a dozen white, fluffy cupcakes decorated to look like little cats.
@@ -188,3 +189,32 @@ natsuki pose schoolb
 cast natsuki
 text Natsuki is quiet.
 text I can't help but notice her sneaking glances in my direction.
+
+text Is she waiting for me to take a bite?
+text I finally bite down.
+text The icing is sweet and full of flavor—I wonder if she made it herself.
+mc: This is really good.
+mc: Thank you, Natsuki.
+natsuki pose h23: W-Why are you thanking me? It's not like I...!
+slanted (Haven't I heard this somewhere before...?)
+natsuki pose h22: ...Made them for you or anything.
+mc: Eh? I thought you technically did. Sayori said—
+natsuki pose turnedaway4: Well, maybe!
+natsuki: But not for, y-you know, *you!* Dummy...
+mc: Alright, alright...
+
+cast none
+text I give up on Natsuki's weird logic and dismiss the conversation.
+text Yuri returns to the table, carrying a tea set.
+text She carefully places a teacup in front of each of us before setting down the teapot next to the cupcake tray.
+
+hide monika
+monika pose ika1
+yuri pose yuri2
+cast yuri monika
+mc: You keep a whole tea set in this classroom?
+yuri: Don't worry, the teachers gave us permission.
+yuri: After all, doesn't a hot cup of tea help you enjoy a good book?
+mc: Ah... I-I guess...
+unhide monika
+monika: Ehehe, don't let yourself get intimidated, Yuri's just trying to impress you.

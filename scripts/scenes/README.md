@@ -58,6 +58,9 @@ If no poem has been completed, the runner warns and continues instead.
 `name: text` puts a line up in the box and **waits for space or enter** before
 the next directive runs.  `text ...` is the same without a name plate.  Other
 keys do nothing, so a stray press cannot skip a line; `q` or escape leaves.
+Put `*asterisks*` around a word or phrase to display just that part in italics;
+a lone unmatched asterisk is shown literally. `slanted ...` italicizes the
+whole narration line.
 
 Pass `--no-wait` to play the whole scene through without stopping, which is what
 you want when capturing frames.
