@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""The button strip must never overwrite the dialogue walls or outside art."""
+import os
+import pathlib
+import pty
+import select
+import subprocess
+import tempfile
+import time
+
+root = pathlib.Path(__file__).resolve().parents[2]
+with tempfile.TemporaryDirectory() as tmp:
+    scene = pathlib.Path(tmp) / 'scene.txt'
+    scene.write_text('text Hello there.\n')
+    env = dict(os.environ, DDLC_FS_DIR=tmp + '/fs', DDLC_TYPE_MS='0')
+
+    def screen(data, cols, rows=24):
+        # Minimal terminal: cursor positioning, SGR and erase-to-end-of-line.
+        s = data.decode('utf-8', errors='replace')
+        cells = [[' ' for _ in range(cols)] for _ in range(rows)]
+        row = col = 0
+        i = 0
+        while i < len(s):
+            if s[i] == '\x1b' and i + 1 < len(s) and s[i + 1] == '[':
+                j = i + 2
+                while j < len(s) and not ('@' <= s[j] <= '~'): j += 1
+                if j == len(s): break
+                command, arg = s[j], s[i + 2:j]
+                if command in 'Hf':
+                    p = arg.split(';')
+                    try:
+                        row = int(p[0] or 1) - 1
+                        col = int(p[1] or 1) - 1 if len(p) > 1 else 0
+                    except ValueError: pass
+                elif command == 'K' and 0 <= row < rows:
+                    for x in range(max(0, col), cols): cells[row][x] = ' '
+                i = j + 1
+                continue
+            if s[i] == '\x1b':
+                i += 2
+                continue
+            if s[i] == '\r': col = 0
+            elif s[i] == '\n': row += 1
+            elif ord(s[i]) >= 32:
+                if 0 <= row < rows and 0 <= col < cols: cells[row][col] = s[i]
+                col += 1
+            i += 1
+        return cells
+
+    # Static frame: exercise the standard and minimum supported widths.
+    for cols, left, right in ((80, 9, 71), (24, 1, 23)):
+        out = subprocess.check_output([str(root / 'scripts/scene.sh'), '--no-wait',
+                                       '--cols', str(cols), '--rows', '24', str(scene)], env=env)
+        row = screen(out, cols)[21]
+        assert row[left - 1] == '│' and row[right - 1] == '│', (cols, ''.join(row))
+        assert 'Save  Load  Settings' in ''.join(row), (cols, ''.join(row))
+    print('Static button strip preserves both walls at normal and narrow widths')
+
+    # Interactive focus redraw used to clear to the terminal edge, taking the
+    # wall with it. Check the actual screen after opening and moving in the menu.
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execve(str(root / 'scripts/scene.sh'), [str(root / 'scripts/scene.sh'),
+                  '--cols', '80', '--rows', '24', str(scene)], env)
+    output = bytearray()
+    def drain(seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if select.select([fd], [], [], .05)[0]:
+                try: output.extend(os.read(fd, 65536))
+                except OSError: break
+    try:
+        drain(.5)
+        os.write(fd, b'\x1b[B')
+        drain(.5)
+        os.write(fd, b'\x1b[C')
+        drain(.5)
+        row = screen(output, 80)[21]
+        assert row[8] == '│' and row[70] == '│', ''.join(row)
+        assert 'Save  Load  Settings' in ''.join(row), ''.join(row)
+        os.write(fd, b'\x1b')
+        drain(.3)
+        os.write(fd, b'q')
+        drain(.3)
+        _, status = os.waitpid(pid, 0)
+        pid = 0
+        assert os.waitstatus_to_exitcode(status) == 0
+        print('Focused button strip preserves both walls')
+    finally:
+        if pid:
+            try: os.kill(pid, 9); os.waitpid(pid, 0)
+            except ProcessLookupError: pass

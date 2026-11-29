@@ -1318,7 +1318,8 @@ _button_menu() {
     while :; do
         # redraw just the strip, with the chosen button picked out
         _button_cols
-        out=$'\e'"[${BUTTON_ROW};${BOX_L}H"$'\e[0m'$BOX_BLACK$'\e[K'
+        # Clear only the strip, never the wall or background beyond the box.
+        out=$'\e'"[${BUTTON_ROW};${BUTTON_CLEAR_COL}H"$BOX_BLACK$(_blank "$BUTTON_CLEAR_LEN")
         local i label col
         for i in 0 1 2; do
             case $i in 0) label=Save; col=$C_SAVE ;; 1) label=Load; col=$C_LOAD ;; *) label=Settings; col=$C_SETTINGS ;; esac
@@ -2346,6 +2347,10 @@ _button_cols() {
     C_LOAD=$(( C_SAVE + 6 ))
     C_SETTINGS=$(( C_LOAD + 6 ))
     (( C_SAVE < BOX_L + 1 )) && { C_SAVE=$(( BOX_L + 1 )); C_LOAD=$(( C_SAVE + 6 )); C_SETTINGS=$(( C_LOAD + 6 )); }
+    BUTTON_CLEAR_COL=$(( C_SAVE - 1 ))
+    (( BUTTON_CLEAR_COL < BOX_L + 1 )) && BUTTON_CLEAR_COL=$(( BOX_L + 1 ))
+    # BOX_R itself is the right wall and must never be erased.
+    BUTTON_CLEAR_LEN=$(( BOX_R - BUTTON_CLEAR_COL ))
 }
 
 # paint the strip.  Printed to stdout by the caller's frame, like the box.
@@ -2358,8 +2363,7 @@ _buttons_frame() {
     # The label strip is cleared to the box's own black first: it sits on a text
     # row, and a line of dialogue showing through the middle of "Settings"
     # reads as corruption rather than as a toolbar.
-    local clear_col=$(( C_SAVE - 1 ))
-    out+=$'\e'"[${BUTTON_ROW};${clear_col}H"$BOX_BLACK$(_blank 22)
+    out+=$'\e'"[${BUTTON_ROW};${BUTTON_CLEAR_COL}H"$BOX_BLACK$(_blank "$BUTTON_CLEAR_LEN")
     out+=$'\e'"[${BUTTON_ROW};${C_SAVE}H"$BOX_PINK"Save"
     out+=$'\e'"[${BUTTON_ROW};${C_LOAD}H"$BOX_PINK"Load"
     out+=$'\e'"[${BUTTON_ROW};${C_SETTINGS}H"$BOX_PINK"Settings"
