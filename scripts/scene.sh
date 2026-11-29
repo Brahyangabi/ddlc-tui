@@ -1326,7 +1326,7 @@ _button_menu() {
         for i in 0 1 2; do
             case $i in 0) label=Save; col=$C_SAVE ;; 1) label=Load; col=$C_LOAD ;; *) label=Settings; col=$C_SETTINGS ;; esac
             if (( i == BUTTON_SEL )); then
-                out+=$'\e'"[${BUTTON_ROW};${col}H"$BOX_BODY$BOX_TEXT$'\e[1m\e[4m'"$label"$'\e[22m\e[24m'
+                out+=$'\e'"[${BUTTON_ROW};${col}H"$BOX_BODY$BOX_UI_TEXT$'\e[1m\e[4m'"$label"$'\e[22m\e[24m'
             else
                 out+=$'\e'"[${BUTTON_ROW};${col}H"$BOX_BODY$BOX_BUTTON"$label"
             fi
@@ -1382,7 +1382,7 @@ _prompt_settings() {
 _notify() {
     local msg=${1-} row=$(( BOX_T + 2 ))
     printf '%s[%d;%dH%s%s%s%s' "$ESC" "$row" $(( BOX_L + 3 )) \
-        "$BOX_BODY$BOX_TEXT" "$msg" "$ESC[0m" "$(_blank 1)"
+        "$BOX_BODY$BOX_UI_TEXT" "$msg" "$ESC[0m" "$(_blank 1)"
     sleep 1.2
 }
 
@@ -2240,7 +2240,8 @@ DIALOG_H=8        # body rows, not counting the two rules
 DIALOG_MARGIN=10  # background columns kept clear either side
 DIALOG_BOTTOM=1   # background rows kept clear underneath: right on the floor
 BOX_BODY=$'\e[48;2;255;182;215m'
-BOX_TEXT=$'\e[38;2;55;22;46m'
+BOX_TEXT=$'\e[38;2;255;255;255m'
+BOX_UI_TEXT=$'\e[38;2;55;22;46m'
 BOX_BUTTON=$'\e[38;2;145;25;90m'
 PLATE_BG=$'\e[48;2;255;255;255m'
 PLATE_TEXT=$'\e[38;2;55;22;46m'
@@ -2540,7 +2541,7 @@ _dialogue_frame() {
         plate_name=$(_cut "$shown_name" "$plate_room" head)
         out+=$'\e'"[${PLATE_T};${BOX_L}H"$PLATE_BG$(_blank "$PLATE_W")
         out+=$'\e'"[${NAME_T};${BOX_L}H"$PLATE_BG$(_blank "$PLATE_W")
-        out+=$'\e'"[${NAME_T};$(( BOX_L + plate_pad ))H"$PLATE_BG$PLATE_TEXT"$plate_name"
+        out+=$'\e'"[${PLATE_T};$(( BOX_L + plate_pad ))H"$PLATE_BG$PLATE_TEXT"$plate_name"
     fi
 
     # Every row is exactly BOX_W cells.  Getting this wrong is invisible on the
