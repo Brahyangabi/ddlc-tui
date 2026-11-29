@@ -471,6 +471,8 @@ while :; do
                         firstrun_write
                         firstrun_set_name "$PLAYER"
                     fi
+                    # A new playthrough starts without the previous poem's route.
+                    poem_clear_result || true
                     _start_game "$SCENE_AFTER"
                     ;;
                 load)
@@ -486,6 +488,7 @@ while :; do
                             # the save knows who the player is; the scene must be
                             # handed the same name or the dialogue will not match
                             [[ -n $LOAD_NAME ]] && PLAYER=$LOAD_NAME
+                            save_restore_poem "$LOAD_SLOT" || true
                             [[ -n $LOAD_MUSIC ]] && music_play "$LOAD_MUSIC" >/dev/null 2>&1
                             _start_game "$LOAD_SCENE" "$LOAD_LINE" "$LOAD_SLOT"
                         fi
