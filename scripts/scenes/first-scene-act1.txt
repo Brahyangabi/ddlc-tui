@@ -156,7 +156,7 @@ sayori pose ori18 jumps: Yes!  Let's go~!
 
 cast none
 bg corridor
-stopmusic
+fadeoutmusic
 
 text And thus, today marks the day I sold my soul for a cupcake.
 

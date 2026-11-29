@@ -91,7 +91,8 @@ you want when capturing frames.
 
 `scripts/title.sh` is a program, not a scene: it draws the title art, runs the
 menu, asks for the player's name and then starts `first-scene-act1.txt` with
-`--player NAME`. The first scene continues into `second-scene-act1.txt`, which
-is still in progress.
+`--player NAME`. The first scene continues into the completed clubroom scene,
+`second-scene-act1.txt`. Its next file, `third-scene-act1.txt`, has not been
+added yet.
 
 Any `mc: ...` line shows the player's name in the name plate.
