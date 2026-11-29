@@ -168,7 +168,9 @@ natsuki: ...Ta-daa!
 
 sayori pose ori13
 monika pose nikaa8
+
 cast sayori natsuki monika
+unhide monika
 sayori: Uwooooah!
 
 text Natsuki lifts the foil off the tray to reveal a dozen white, fluffy cupcakes decorated to look like little cats.

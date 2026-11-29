@@ -1,0 +1,5 @@
+bg notebook
+playmusic 1.03
+cast none
+
+poem act1
