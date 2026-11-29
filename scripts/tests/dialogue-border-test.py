@@ -85,19 +85,18 @@ with tempfile.TemporaryDirectory() as tmp:
     assert out.count(b'\x1b[0m\x1b[1;1H') == out.count(b'\x1b[1;1H'), 'box colour leaks into stage redraw'
     print('Stage redraw resets dialogue background colours')
 
-    # Both rows of the nameplate must be white all the way to their edges,
-    # without coloring the adjacent background.
+    # The one-row nameplate must be white all the way to its edges, without
+    # coloring the row above it or the adjacent background.
     speaker = pathlib.Path(tmp) / 'speaker.txt'
     speaker.write_text('mc: Hello\n')
     out = subprocess.check_output([str(root / 'scripts/scene.sh'), '--no-wait',
                                    '--cols', '80', '--rows', '24', str(speaker)], env=env)
     cells, colors = screen(out, 80)
-    for row in (11, 12):
-        assert all(colors[row][x] == (255, 255, 255) for x in range(8, 14)), colors[row][7:15]
-        assert colors[row][7] != (255, 255, 255) and colors[row][14] != (255, 255, 255)
-    assert ''.join(cells[11][8:14]) == '  MC  '
-    assert ''.join(cells[12][8:14]) == '      '
-    print('White nameplate covers its full width without leaking')
+    assert all(colors[12][x] == (255, 255, 255) for x in range(8, 14)), colors[12][7:15]
+    assert colors[12][7] != (255, 255, 255) and colors[12][14] != (255, 255, 255)
+    assert all(colors[11][x] != (255, 255, 255) for x in range(8, 14))
+    assert ''.join(cells[12][8:14]) == '  MC  '
+    print('One-row nameplate covers its full width without leaking')
 
     # Interactive focus redraw must keep the pink strip bounded to the box.
     pid, fd = pty.fork()

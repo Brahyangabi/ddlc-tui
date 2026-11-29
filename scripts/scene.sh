@@ -2532,16 +2532,15 @@ _dialogue_frame() {
 
     local row i seg line
 
-    # Fill the whole two-row nameplate, including its former border cells.
+    # A one-row white nameplate sits directly above the dialogue panel.
     # Everything beyond PLATE_W stays as stage art, not a white bar.
     if (( plate > 0 && PLATE_W >= 2 )); then
         local plate_name plate_pad=2 plate_room
         (( PLATE_W < 4 )) && plate_pad=1
         plate_room=$(( PLATE_W - plate_pad * 2 ))
         plate_name=$(_cut "$shown_name" "$plate_room" head)
-        out+=$'\e'"[${PLATE_T};${BOX_L}H"$PLATE_BG$(_blank "$PLATE_W")
         out+=$'\e'"[${NAME_T};${BOX_L}H"$PLATE_BG$(_blank "$PLATE_W")
-        out+=$'\e'"[${PLATE_T};$(( BOX_L + plate_pad ))H"$PLATE_BG$PLATE_TEXT"$plate_name"
+        out+=$'\e'"[${NAME_T};$(( BOX_L + plate_pad ))H"$PLATE_BG$PLATE_TEXT"$plate_name"
     fi
 
     # Every row is exactly BOX_W cells.  Getting this wrong is invisible on the
