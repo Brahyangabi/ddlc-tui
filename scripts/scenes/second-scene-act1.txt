@@ -337,6 +337,7 @@ natsuki: And give that back!
 monika pose mon10: Fine, fine~
 hide yuri monika
 sayori pose ori17
+natsuki pose schoolq
 intrude sayori
 sayori: Ehehe, your cupcakes, your poems...
 sayori: Everything you do is just as cute as you are~
@@ -345,5 +346,55 @@ text Sayori sidles up behind Natsuki and puts her hands on her shoulders.
 natsuki pose schools jumps: *I'm not cute!!*
 hide sayori
 stopintrude sayori
-cast natsuki
+cast yuri natsuki monika
 mc: Natsuki, you write your own poems?
+natsuki pose schoolb: Eh? Well, I guess sometimes.
+natsuki: Why do you care?
+mc: I think that's impressive.
+mc: Why don't you share them sometime?
+natsuki pose q322: N-No!
+text Natsuki averts her eyes.
+natsuki: You wouldn't...like them...
+mc: Ah...not a very confident writer yet?
+yuri pose ylookhand2
+unhide yuri
+yuri: I understand how Natsuki feels.
+yuri: Sharing that level of writing takes more than just confidence.
+yuri pose yuriexhalehand: The truest form of writing is writing to oneself.
+yuri: You must be willing to open up to your readers, exposing your vulnerabilities and showing even the deepest reaches of your heart.
+monika pose mon1
+hide natsuki
+cast yuri sayori monika
+sayori pose orii2
+unhide monika
+monika: Do you have any writing experience too, Yuri?
+monika: Maybe if you share some of your work, you can set an example and help Natsuki feel comfortable enough to share hers.
+yuri pose yo3: ...
+mc: I guess it's the same for Yuri...
+unhide sayori
+sayori: Aww... I wanted to read everyone's poems...
+cast none
+text We all sit in silence for a moment.
+monika pose 3aa
+hide yuri natsuki
+cast yuri monika natsuki
+monika: Okay!
+monika: I have an idea, everyone~
+yuri pose ylookhands1
+natsuki pose n2k22
+unhide yuri natsuki
+Nat & Yuri: ...?
+text Natsuki and Yuri look quizzically at Monika.
+monika pose nikaa14: Let's all go home and write a poem of our own!
+monika: Then, next time we meet, we'll all share them with each other.
+monika: That way, everyone is even!
+natsuki pose q322: U-Um...
+yuri pose y3v3: ...
+sayori pose ori18
+unhide sayori
+intrude sayori
+sayori: Yeaaah! Let's do it!
+monika pose mon1: Plus, now that we have a new member, I think it will help us all get a little more comfortable with each other, and strengthen the bond of the club.
+monika: Isn't that right, <mc>?
+text Monika smiles warmly at me once again.
+mc: Hold on...there's still one problem.
