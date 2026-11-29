@@ -1813,61 +1813,103 @@ v_stopmusic() {
     music_stop
 }
 
-# The poem screen is its own interaction, not the regular character cast.
-# Keep the stickers at their original cell size and bottom-align them; their
-# hop variants and word selection will be added when the minigame is built.
-v_poem() {
-    local act=${1:-} name path row col=2 draw_col i=0 key
-    [[ $act == act1 ]] || { warn "poem: unknown variant '$act' (available: act1)"; return 0; }
-    (( FASTFORWARD )) && return 0
-
+# The poem screen is separate from the normal character cast. Its idle stickers
+# retain their own positions so ordinary stage layout never moves them.
+_poem_draw() {
+    local name path row i=0
+    local -a sticker_files=()
     D_SHOWN=0; D_SHOWN_NEXT=0
     draw
-    local -a sticker_files=()
     : > "$_plan"
     for name in sayori natsuki yuri; do
-        path=$_SPRITE_DIR/poems/${name}1.ans
-        if [[ ! -r $path ]]; then
-            warn "poem: missing sticker $path"
-            continue
-        fi
-        _measure "$path"
-        row=$(( ROWS - FILE_H[$path] + 1 ))
+        path=${POEM_FILE[$name]:-}
+        [[ -n $path ]] || continue
+        row=$(( ROWS - FILE_H[$path] + 1 - ${POEM_AIR[$name]} ))
         (( row < 1 )) && row=1
         sticker_files+=("$path")
         i=$(( i + 1 ))
-        # Offsets are independent, so moving one sticker leaves the others put.
-        draw_col=$col
-        case $name in
-            sayori)  draw_col=$(( col + 5 )) ;;
-            natsuki) draw_col=$(( col + 10 )) ;;
-            yuri)    draw_col=$(( col + 20 )) ;;
-        esac
-        printf 'sp %d %s %d %d 1 1\n' "$i" "$name" "$draw_col" "$row" >> "$_plan"
-        local width
-        width=$(awk -v w="${FILE_W[$path]}" 'BEGIN { printf "%d", w }')
-        col=$(( col + width + 2 ))
+        printf 'sp %d %s %d %d 1 1\n' "$i" "$name" "${POEM_X[$name]}" "$row" >> "$_plan"
     done
     if (( i )); then
         LC_ALL=C awk -v PLAN="$_plan" -v TCOLS="$COLS" -v TROWS="$ROWS" -v NOBG=1 \
             -v HASKEY=1 -v KEYFLOOD=1 -v KEYR=0 -v KEYG=0 -v KEYB=0 \
             -f "$here/lib/render.awk" "$_plan" "${sticker_files[@]}" | tr -d '\036\r\n'
     fi
+}
 
-    # Until word selection exists, stay here rather than running past the poem.
-    # Capture/non-interactive mode draws once and returns. q or Esc lets a
-    # player leave the placeholder without having to kill the terminal.
+v_poem() {
+    local act=${1:-} name path col=2 width key now next_x right_limit direction changed
+    [[ $act == act1 ]] || { warn "poem: unknown variant '$act' (available: act1)"; return 0; }
+    (( FASTFORWARD )) && return 0
+    local -A POEM_FILE=() POEM_X=() POEM_WIDTH=() POEM_AIR=() POEM_DUE=()
+    _now; now=$NOW
+    for name in sayori natsuki yuri; do
+        path=$_SPRITE_DIR/poems/${name}1.ans
+        # Keep the intended slots even if an asset is missing.
+        width=16
+        if [[ -r $path ]]; then
+            _measure "$path"
+            width=$(awk -v w="${FILE_W[$path]}" 'BEGIN { printf "%d", w }')
+            POEM_FILE[$name]=$path
+        else
+            warn "poem: missing sticker $path"
+        fi
+        POEM_WIDTH[$name]=$width
+        case $name in
+            sayori)  POEM_X[$name]=$(( col + 5 )) ;;
+            natsuki) POEM_X[$name]=$(( col + 10 )) ;;
+            yuri)    POEM_X[$name]=$(( col + 20 )) ;;
+        esac
+        POEM_AIR[$name]=0
+        # A fresh random deadline for each girl, strictly under 15 seconds.
+        POEM_DUE[$name]=$(( now + (200 + RANDOM % 13801) * 1000 ))
+        col=$(( col + width + 2 ))
+    done
+    # The page starts five columns past Yuri's initial right edge.  Leave it
+    # untouched even as the girls wander, and also respect the terminal edge.
+    local page_left=$(( POEM_X[yuri] + POEM_WIDTH[yuri] + 5 ))
+    _poem_draw
+
+    # Capture mode emits a still. Interactive mode stays open until q/Escape;
+    # a short timed read lets idle animation and input share the same loop.
     (( WAIT )) && [[ -t 1 ]] || return 0
     _tty_raw || return 0
-    while IFS= read -r -s -n1 key < /dev/tty; do
-        case $key in
-            q|Q) _tty_restore; exit 0 ;;
-            $'\e')
-                read_arrow && continue
-                _tty_restore; exit 0 ;;
-        esac
+    while :; do
+        if IFS= read -r -s -n1 -t 0.05 key < /dev/tty; then
+            case $key in
+                q|Q) _tty_restore; exit 0 ;;
+                $'\e') read_arrow && continue; _tty_restore; exit 0 ;;
+            esac
+        fi
+        _now; now=$NOW
+        changed=0
+        for name in sayori natsuki yuri; do
+            [[ -n ${POEM_FILE[$name]:-} ]] || continue
+            (( now >= POEM_DUE[$name] )) || continue
+            if (( POEM_AIR[$name] )); then
+                POEM_AIR[$name]=0
+                POEM_DUE[$name]=$(( now + (200 + RANDOM % 13801) * 1000 ))
+            else
+                # One cell high, two columns sideways. Reflect off the edges
+                # rather than allowing the sprite to cross onto the page.
+                direction=$(( (RANDOM % 2) * 4 - 2 ))
+                right_limit=$(( page_left - POEM_WIDTH[$name] ))
+                (( right_limit > COLS - POEM_WIDTH[$name] )) && right_limit=$(( COLS - POEM_WIDTH[$name] ))
+                (( right_limit < 1 )) && right_limit=1
+                next_x=$(( POEM_X[$name] + direction ))
+                if (( next_x < 1 || next_x > right_limit )); then
+                    next_x=$(( POEM_X[$name] - direction ))
+                fi
+                (( next_x < 1 )) && next_x=1
+                (( next_x > right_limit )) && next_x=$right_limit
+                POEM_X[$name]=$next_x
+                POEM_AIR[$name]=1
+                POEM_DUE[$name]=$(( now + 220000 ))
+            fi
+            changed=1
+        done
+        (( changed )) && _poem_draw
     done
-    _tty_restore
 }
 
 # ---- poses ------------------------------------------------------------------
