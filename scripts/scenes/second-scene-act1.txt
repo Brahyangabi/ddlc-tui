@@ -218,3 +218,44 @@ yuri: After all, doesn't a hot cup of tea help you enjoy a good book?
 mc: Ah... I-I guess...
 unhide monika
 monika: Ehehe, don't let yourself get intimidated, Yuri's just trying to impress you.
+
+yuri pose pose3n3 jumps: Eh?! T-That's not...
+text Insulted, Yuri looks away.
+yuri pose yslookaway: I meant that, you know...
+mc: I believe you.
+mc: Well, tea and reading may not be a pastime for me, but I at least enjoy tea.
+yuri pose ybashfulsmile2: I'm glad...
+text Yuri faintly smiles to herself in relief.
+text Monika raises an eyebrow, then smiles at me.
+monika pose mon1
+hide sayori yuri
+cast sayori monika yuri
+monika: So, what made you consider the Literature Club?
+mc: Um...
+text I was afraid of this question.
+text Something tells me I shouldn't tell Monika that I was practically dragged here by Sayori.
+mc: Well, I haven't joined any clubs yet, and Sayori seemed really happy here, so...
+monika pose mon10: That's okay! Don't be embarrassed!
+monika pose mon2: We'll make sure you feel right at home, okay?
+monika: As president of the Literature Club, it's my duty to make the club fun and exciting for everyone!
+monika pose mon1
+mc: Monika, I'm surprised.
+mc: How come you decided to start your own club?
+mc: You could probably be a board member for any of the major clubs.
+mc: Weren't you a leader of the debate club last year?
+monika pose 3aa: Ahaha, well, you know...
+monika: To be honest, I can't stand all of the politics around the major clubs.
+monika: It feels like nothing but arguing about the budget and publicity and how to prepare for events...
+monika: I'd much rather take something I personally enjoy and make something special out of it.
+monika pose mon2: And if it encourages others to get into literature, then I'm fulfilling that dream!
+sayori pose sayy1
+yuri pose yuri2
+unhide sayori
+sayori: Monika really is a great leader!
+unhide yuri
+text Yuri also nods in agreement.
+hide sayori yuri
+mc: Then I'm surprised there aren't more people in the club yet.
+mc: It must be hard to start a new club.
+monika pose ika2: You could put it that way.
+monika: Not many people are very interested in putting out all the effort to start something brand new...
