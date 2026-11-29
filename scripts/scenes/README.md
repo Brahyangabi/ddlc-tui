@@ -41,6 +41,17 @@ Use `playmusic 1.02` to start a track, `stopmusic` for an abrupt cut, or
 millisecond duration overrides the default, for example `fadeoutmusic 250`.
 The next scene command runs after the fade completes.
 
+To keep the current track playing without restarting across a scene transition,
+write `continuemusic` before `next`:
+
+    playmusic 1.02
+    continuemusic
+    next third-scene-act1.txt
+
+This applies to that handoff only. Without it, music stops at the transition as
+usual. In the next scene, the same `playmusic` track continues; a different
+track or `stopmusic`/`fadeoutmusic` changes or stops it normally.
+
 ## Poem screen
 
 `poem act1` opens the Act 1 poem screen using the current background and music.

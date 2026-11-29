@@ -168,8 +168,10 @@ speech. To change several poses at once, use a line such as
 Music tracks are addressed by number: `playmusic 1.02` resolves the corresponding
 file in `music/`. `stopmusic` cuts immediately; `fadeoutmusic` fades to silence
 and stops over 500 ms, or accepts a duration such as `fadeoutmusic 250`.
-Changing tracks fades out the old one first. Moving a selection uses
-`select1.ogg`; confirmations use `select2.ogg`.
+Write `continuemusic` before `next FILE` to keep the current track playing
+through that scene transition without restarting it. Changing tracks fades out
+the old one first. Moving a selection uses `select1.ogg`; confirmations use
+`select2.ogg`.
 
 `poem act1` opens the minigame, and `route GIRL FILE` can hand off to a scene
 based on the latest completed poem. These commands are available for future

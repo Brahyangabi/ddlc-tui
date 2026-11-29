@@ -124,6 +124,7 @@ scene.sh vocabulary -- a scene file is one directive per line
                           Anything already playing fades out first, then the
                           new track starts without a fade-in.  It loops.
   fadeoutmusic [MS]       fade music out and stop (default 500 milliseconds)
+  continuemusic           keep the current track playing across the next scene
   stopmusic               stop the music dead, no fade
   unhide CHAR ...         bring her back, fading in where she was.
   cast none               empty the stage (same as clear, reads better in a script)
@@ -1956,6 +1957,9 @@ v_playmusic() {
     [[ -n $track ]] || die "playmusic wants a track number, like 1.02"
     music_play "$track" || die "playmusic: cannot play '$track'"
 }
+# Opt in for this scene's next handoff only; the next scene decides for itself.
+CONTINUE_MUSIC=0 MUSIC_TRANSFER=0
+v_continuemusic() { CONTINUE_MUSIC=1; }
 v_stopmusic() {
     music_stop
 }
@@ -2710,7 +2714,7 @@ _dialogue_frame() {
 # ---- main ------------------------------------------------------------------
 _plan=$(mktemp "${TMPDIR:-/tmp}/ddlc-scene.XXXXXX") || die "cannot create a temp file"
 cleanup() {
-    music_quit
+    if (( MUSIC_TRANSFER )); then music_sfx_quit; else music_quit; fi
     rm -f "$_plan" "$_plan.bg" "$_plan.bg.key" "$_plan.bgplan"
     _tty_restore
     printf '%s[0m%s[?25h' "$ESC" "$ESC"
@@ -2868,6 +2872,7 @@ _run_line() {
         allhide)  v_allhide ;;
         scale)    v_scale $rest ;;
         playmusic)  v_playmusic $rest ;;
+        continuemusic) v_continuemusic ;;
         fadeoutmusic) v_fadeoutmusic $rest ;;
         stopmusic)  v_stopmusic ;;
         poem)       v_poem $rest ;;
@@ -2907,6 +2912,16 @@ while IFS= read -r line || [[ -n $line ]]; do
         # the screen.
         FASTFORWARD=0
         SCENE_START=0
+        # A scene can inherit music from its predecessor without a playmusic
+        # directive of its own. Restore the saved track after replay, including
+        # silence when that is what the slot recorded.
+        if [[ -n $SAVE_SLOT ]] && saved_music=$(save_field "$SAVE_SLOT" music); then
+            if [[ -n $saved_music ]]; then
+                music_play "$saved_music" || warn "could not restore saved music '$saved_music'"
+            elif [[ -n $MUSIC_NOW ]]; then
+                music_stop
+            fi
+        fi
         if [[ -t 1 ]]; then printf '%s[H%s[2J' "$ESC" "$ESC"; fi
         _rs_apply
         _repaint_frame
@@ -2923,6 +2938,13 @@ if [[ -n $SCENE_NEXT ]]; then
     [[ -r $SCENE_NEXT ]] || SCENE_NEXT=$here/scenes/$SCENE_NEXT
     _scene_fade
     if [[ -t 1 ]]; then printf '%s[H%s[2J' "$ESC" "$ESC"; fi
+    # Keep the same mpv process and socket through exec: no restart, seek or
+    # fade. Normal cleanup still runs when there is no live track to transfer.
+    if (( CONTINUE_MUSIC )) && [[ -n $MUSIC_NOW && -n $MUSIC_PID && -S $MUSIC_SOCK ]] && kill -0 "$MUSIC_PID" 2>/dev/null; then
+        export _DDLC_HANDOFF_MUSIC_PID=$MUSIC_PID _DDLC_HANDOFF_MUSIC_SOCK=$MUSIC_SOCK
+        export _DDLC_HANDOFF_MUSIC_TRACK=$MUSIC_NOW _DDLC_HANDOFF_MUSIC_VOL=$MUSIC_VOL
+        MUSIC_TRANSFER=1
+    fi
     cleanup
     trap - EXIT
     set -- --fps "$FPS" --frames "$FRAMES" --move-ms "$MOVE_MS" \

@@ -480,14 +480,14 @@ while :; do
                         LOAD_SCENE=$(save_scene_path "$LOAD_SLOT")
                         LOAD_LINE=$(save_field "$LOAD_SLOT" line)
                         LOAD_NAME=$(save_field "$LOAD_SLOT" name)
-                        LOAD_MUSIC=$(save_field "$LOAD_SLOT" music)
                         _tty_restore
                         if [[ -n $LOAD_SCENE && -r $LOAD_SCENE && $LOAD_LINE =~ ^[0-9]+$ ]]; then
                             # the save knows who the player is; the scene must be
                             # handed the same name or the dialogue will not match
                             [[ -n $LOAD_NAME ]] && PLAYER=$LOAD_NAME
                             save_restore_poem "$LOAD_SLOT" || true
-                            [[ -n $LOAD_MUSIC ]] && music_play "$LOAD_MUSIC" >/dev/null 2>&1
+                            # scene.sh restores the saved track after replay;
+                            # playing it here would be stopped by _start_game.
                             _start_game "$LOAD_SCENE" "$LOAD_LINE" "$LOAD_SLOT"
                         fi
                     else
