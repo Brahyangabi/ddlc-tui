@@ -1644,18 +1644,18 @@ _dlg_text_rows() {
     local row i line seg out="" n=${#DLG_OVERRIDE[@]}
     for (( row = BOX_T + 1; row < BOX_B; row++ )); do
         i=$(( row - BOX_T ))                     # 1..BODY_H-1
-        out+=$'\e'"[${row};${BOX_L}H"$BOX_BODY$BOX_PINK"│"
+        out+=$'\e'"[${row};${BOX_L}H"$BOX_BODY" "
         if (( i == 1 )); then
             out+=$(_blank "$BODY_W")
         elif (( i - 1 <= n )); then
             line=${DLG_OVERRIDE[$(( i - 2 ))]}
             seg=$(( $(_cells "$line") + 2 ))
-            out+="  "$BOX_TEXT"$(_dlg_style "$line" "${DLG_ITALIC[$(( i - 2 ))]:-}")"$BOX_PINK
+            out+="  "$BOX_TEXT"$(_dlg_style "$line" "${DLG_ITALIC[$(( i - 2 ))]:-}")"
             (( seg < BODY_W )) && out+=$(_blank $(( BODY_W - seg )))
         else
             out+=$(_blank "$BODY_W")
         fi
-        out+="│"
+        out+=" "
     done
     printf '%s\033[0m' "$out"
 }
@@ -2230,16 +2230,8 @@ v_clear() { clear_cast; BG=""; D_WHO=""; D_TEXT=""; D_SHOWN=0; D_SHOWN_NEXT=0; p
 v_allhide() { clear_cast; }
 
 # ---- dialogue box ----------------------------------------------------------
-# A drawn rectangle, not a sprite: a dialogue box in a terminal should look like
-# the terminal, so this is rules and cells written into the frame.
-#
-#     ┌─────────┐
-#     │ Natsuki │
-#     ├─────────┴────────────────────────────────┐
-#     │                                          │
-#     │  What's your problem?!                   │
-#     │                                          │
-#     └──────────────────────────────────────────┘
+# A drawn rectangle, not a sprite: the nameplate is white and the dialogue
+# body is pink. Both are filled through their edges, with no outline.
 #
 # The name plate sits *above* the box, butted onto its top-left corner, and the
 # box keeps ~10 columns of background either side and only a couple of rows
@@ -2247,9 +2239,6 @@ v_allhide() { clear_cast; }
 DIALOG_H=8        # body rows, not counting the two rules
 DIALOG_MARGIN=10  # background columns kept clear either side
 DIALOG_BOTTOM=1   # background rows kept clear underneath: right on the floor
-BOX_PINK=$'\e[38;2;255;106;193m'
-BOX_WHITE=$'\e[38;2;245;245;245m'
-BOX_BLACK=$'\e[48;2;0;0;0m'
 BOX_BODY=$'\e[48;2;255;182;215m'
 BOX_TEXT=$'\e[38;2;55;22;46m'
 BOX_BUTTON=$'\e[38;2;145;25;90m'
@@ -2261,7 +2250,6 @@ _blank() { local n=${1:-0} out=""; while ((n-- > 0)); do out+=" "; done; printf 
 # spaces instead would smear a black bar across the background art, which is
 # exactly what the plate used to do.
 _erase_w() { local n=${1:-0}; printf '%s[0m%s[K' "$ESC" "$ESC"; }
-_dash() { local seg; seg=$(_blank "${1:-0}"); printf '%s' "${seg// /─}"; }
 
 # cells, not bytes: a scene may use non-ASCII in a name or a line
 _cells() {
@@ -2296,9 +2284,8 @@ _box_geom() {
     local pw=${1:-0} room
     BODY_L=$DIALOG_MARGIN
     BODY_R=$(( COLS - DIALOG_MARGIN ))
-    # Too narrow for the margins: use the full width.  The frame needs a wall
-    # *and* a rule corner on both sides, so the inside starts at column 2 and
-    # the left wall can never be column 0.
+    # Too narrow for the margins: use the full width, keeping the existing
+    # one-cell edge padding even though the panel no longer has a border.
     # The last two columns are never written: a cell in the final column leaves
     # the cursor "pending", and the next cursor move turns that into a wrap and
     # scrolls the whole screen.
@@ -2356,7 +2343,7 @@ _button_cols() {
     (( C_SAVE < BOX_L + 1 )) && { C_SAVE=$(( BOX_L + 1 )); C_LOAD=$(( C_SAVE + 6 )); C_SETTINGS=$(( C_LOAD + 6 )); }
     BUTTON_CLEAR_COL=$(( C_SAVE - 1 ))
     (( BUTTON_CLEAR_COL < BOX_L + 1 )) && BUTTON_CLEAR_COL=$(( BOX_L + 1 ))
-    # BOX_R itself is the right wall and must never be erased.
+    # Preserve the panel's rightmost edge and never erase the stage outside it.
     BUTTON_CLEAR_LEN=$(( BOX_R - BUTTON_CLEAR_COL ))
 }
 
@@ -2544,49 +2531,38 @@ _dialogue_frame() {
 
     local row i seg line
 
-    # The plate: its own rows above the box, butted onto the corner.  Two rows --
-    # a rule, then the name -- and no rule under the name, so it opens into the
-    # box below it.
-    # The plate is only as wide as the name.  It used to pad out to the box
-    # width in black, which painted a black bar across the background for the
-    # whole rest of the row.
-    if (( plate > 0 )); then
-        # The rows were just repainted with the background above, so the plate is
-        # drawn straight over them. Only the plate's interior is white; the
-        # rest of the row keeps the art. Dark text stays readable on white.
-        out+=$'\e'"[${PLATE_T};${BOX_L}H"
-        out+=$BOX_BLACK$BOX_WHITE"┌"$(_dash $(( PLATE_W - 2 )))"┐"
-        out+=$'\e'"[${NAME_T};${BOX_L}H"
-        out+=$BOX_BLACK$BOX_WHITE"│"$PLATE_BG$PLATE_TEXT" $shown_name "$BOX_BLACK$BOX_WHITE"│"
+    # Fill the whole two-row nameplate, including its former border cells.
+    # Everything beyond PLATE_W stays as stage art, not a white bar.
+    if (( plate > 0 && PLATE_W >= 2 )); then
+        local plate_name plate_pad=2 plate_room
+        (( PLATE_W < 4 )) && plate_pad=1
+        plate_room=$(( PLATE_W - plate_pad * 2 ))
+        plate_name=$(_cut "$shown_name" "$plate_room" head)
+        out+=$'\e'"[${PLATE_T};${BOX_L}H"$PLATE_BG$(_blank "$PLATE_W")
+        out+=$'\e'"[${NAME_T};${BOX_L}H"$PLATE_BG$(_blank "$PLATE_W")
+        out+=$'\e'"[${NAME_T};$(( BOX_L + plate_pad ))H"$PLATE_BG$PLATE_TEXT"$plate_name"
     fi
 
     # Every row is exactly BOX_W cells.  Getting this wrong is invisible on the
     # left and glaring on the right: the rules stop short and the right wall
     # looks like it drifts outwards.
     for (( row = BOX_T; row <= BOX_B; row++ )); do
-        out+=$'\e'"[${row};${BOX_L}H"$BOX_BODY$BOX_PINK
-        if (( row == BOX_T )); then
-            if (( plate > 0 && PLATE_W >= 2 && PLATE_W < BOX_W )); then
-                # The name plate's two vertical sides join the box's top rule.
-                out+="├$(_dash $(( PLATE_W - 2 )))┴$(_dash $(( BOX_W - PLATE_W - 1 )))┐"
-            else
-                out+="┌$(_dash $(( BOX_W - 2 )))┐"
-            fi
-        elif (( row == BOX_B )); then
-            out+="└$(_dash $(( BOX_W - 2 )))┘"
+        out+=$'\e'"[${row};${BOX_L}H"$BOX_BODY
+        if (( row == BOX_T || row == BOX_B )); then
+            out+=$(_blank "$BOX_W")
         else
             i=$(( row - BOX_T ))       # 1..BODY_H
             if (( i == 1 )); then
-                # a blank row under the rule gives the text some air
-                out+="│$(_blank "$BODY_W")│"
+                # A blank row above the text gives it some air.
+                out+=" $(_blank "$BODY_W") "
             elif (( i - 1 <= ${#lines[@]} )); then
                 line=${lines[$(( i - 2 ))]}
                 seg=$(( $(_cells "$line") + 2 ))
-                out+="│  "$BOX_TEXT"$(_dlg_style "$line" "${DLG_ITALIC[$(( i - 2 ))]:-}")"$BOX_PINK
+                out+="   "$BOX_TEXT"$(_dlg_style "$line" "${DLG_ITALIC[$(( i - 2 ))]:-}")"
                 (( seg < BODY_W )) && out+=$(_blank $(( BODY_W - seg )))
-                out+="│"
+                out+=" "
             else
-                out+="│$(_blank "$BODY_W")│"
+                out+=" $(_blank "$BODY_W") "
             fi
         fi
     done

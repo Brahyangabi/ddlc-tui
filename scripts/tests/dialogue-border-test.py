@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The button strip must never overwrite the dialogue walls or outside art."""
+"""Borderless dialogue fills stay inside their geometry during redraws."""
 import os
 import pathlib
 import pty
@@ -18,7 +18,9 @@ with tempfile.TemporaryDirectory() as tmp:
         # Minimal terminal: cursor positioning, SGR and erase-to-end-of-line.
         s = data.decode('utf-8', errors='replace')
         cells = [[' ' for _ in range(cols)] for _ in range(rows)]
+        colors = [[None for _ in range(cols)] for _ in range(rows)]
         row = col = 0
+        background = None
         i = 0
         while i < len(s):
             if s[i] == '\x1b' and i + 1 < len(s) and s[i + 1] == '[':
@@ -32,8 +34,18 @@ with tempfile.TemporaryDirectory() as tmp:
                         row = int(p[0] or 1) - 1
                         col = int(p[1] or 1) - 1 if len(p) > 1 else 0
                     except ValueError: pass
+                elif command == 'm':
+                    parts = arg.split(';') if arg else ['0']
+                    n = 0
+                    while n < len(parts):
+                        if parts[n] == '0': background = None
+                        elif parts[n] == '49': background = None
+                        elif parts[n:n+2] == ['48', '2'] and n + 4 < len(parts):
+                            background = tuple(map(int, parts[n+2:n+5])); n += 4
+                        elif parts[n:n+2] == ['38', '2'] and n + 4 < len(parts): n += 4
+                        n += 1
                 elif command == 'K' and 0 <= row < rows:
-                    for x in range(max(0, col), cols): cells[row][x] = ' '
+                    for x in range(max(0, col), cols): cells[row][x] = ' '; colors[row][x] = background
                 i = j + 1
                 continue
             if s[i] == '\x1b':
@@ -42,19 +54,23 @@ with tempfile.TemporaryDirectory() as tmp:
             if s[i] == '\r': col = 0
             elif s[i] == '\n': row += 1
             elif ord(s[i]) >= 32:
-                if 0 <= row < rows and 0 <= col < cols: cells[row][col] = s[i]
+                if 0 <= row < rows and 0 <= col < cols:
+                    cells[row][col] = s[i]
+                    colors[row][col] = background
                 col += 1
             i += 1
-        return cells
+        return cells, colors
 
     # Static frame: exercise the standard and minimum supported widths.
     for cols, left, right in ((80, 9, 71), (24, 1, 23)):
         out = subprocess.check_output([str(root / 'scripts/scene.sh'), '--no-wait',
                                        '--cols', str(cols), '--rows', '24', str(scene)], env=env)
-        row = screen(out, cols)[21]
-        assert row[left - 1] == '│' and row[right - 1] == '│', (cols, ''.join(row))
+        cells, colors = screen(out, cols)
+        row = cells[21]
+        assert row[left - 1] == ' ' and row[right - 1] == ' ', (cols, ''.join(row))
+        assert colors[21][left - 1] == colors[21][right - 1] == (255, 182, 215)
         assert 'Save  Load  Settings' in ''.join(row), (cols, ''.join(row))
-    print('Static button strip preserves both walls at normal and narrow widths')
+    print('Borderless button strip preserves pink edges at normal and narrow widths')
 
     # Redraw a foreground-only background after dialogue and nameplate fills.
     # Every background frame must start with an SGR reset, not inherit pink or
@@ -69,8 +85,20 @@ with tempfile.TemporaryDirectory() as tmp:
     assert out.count(b'\x1b[0m\x1b[1;1H') == out.count(b'\x1b[1;1H'), 'box colour leaks into stage redraw'
     print('Stage redraw resets dialogue background colours')
 
-    # Interactive focus redraw used to clear to the terminal edge, taking the
-    # wall with it. Check the actual screen after opening and moving in the menu.
+    # Both rows of the nameplate must be white all the way to their edges,
+    # without coloring the adjacent background.
+    speaker = pathlib.Path(tmp) / 'speaker.txt'
+    speaker.write_text('mc: Hello\n')
+    out = subprocess.check_output([str(root / 'scripts/scene.sh'), '--no-wait',
+                                   '--cols', '80', '--rows', '24', str(speaker)], env=env)
+    cells, colors = screen(out, 80)
+    for row in (11, 12):
+        assert all(colors[row][x] == (255, 255, 255) for x in range(8, 14)), colors[row][7:15]
+        assert colors[row][7] != (255, 255, 255) and colors[row][14] != (255, 255, 255)
+    assert ''.join(cells[12][8:14]) == '  MC  '
+    print('White nameplate covers its full width without leaking')
+
+    # Interactive focus redraw must keep the pink strip bounded to the box.
     pid, fd = pty.fork()
     if pid == 0:
         os.execve(str(root / 'scripts/scene.sh'), [str(root / 'scripts/scene.sh'),
@@ -88,8 +116,10 @@ with tempfile.TemporaryDirectory() as tmp:
         drain(.5)
         os.write(fd, b'\x1b[C')
         drain(.5)
-        row = screen(output, 80)[21]
-        assert row[8] == '│' and row[70] == '│', ''.join(row)
+        cells, colors = screen(output, 80)
+        row = cells[21]
+        assert row[8] == ' ' and row[70] == ' ', ''.join(row)
+        assert colors[21][8] == colors[21][70] == (255, 182, 215)
         assert 'Save  Load  Settings' in ''.join(row), ''.join(row)
         os.write(fd, b'\x1b')
         drain(.3)
@@ -98,7 +128,7 @@ with tempfile.TemporaryDirectory() as tmp:
         _, status = os.waitpid(pid, 0)
         pid = 0
         assert os.waitstatus_to_exitcode(status) == 0
-        print('Focused button strip preserves both walls')
+        print('Focused button strip preserves the borderless box')
     finally:
         if pid:
             try: os.kill(pid, 9); os.waitpid(pid, 0)
