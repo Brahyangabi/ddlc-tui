@@ -154,65 +154,29 @@ _name_geom() {
     (( NW > COLS - 2 )) && NW=$(( COLS - 2 ))
     NL=$(( (COLS - NW) / 2 + 1 ))
     (( NL < 1 )) && NL=1
-    # five rows: rule, prompt, field, OK, rule
+    # five rows: padding, prompt, field, OK, padding
     NT=$(( (ROWS - 5) / 2 + 1 ))
     (( NT < 1 )) && NT=1
 }
 
 _paint_name() {
     _name_geom
-    local w=$NW left=$NL top=$NT inner=$(( NW - 2 ))
-    local rule out="" row r
-
-    rule=$(_blank "$inner"); rule=${rule// /-}
-
-    # clear the whole panel first, so a deleted character leaves no echo
+    local w=$NW left=$NL top=$NT out="" row
+    local body=$'\e[48;2;255;182;215m' text=$'\e[38;2;55;22;46m'
+    local dim=$'\e[38;2;110;50;85m'
+    # Paint all five rows, including the edges, before adding the content.
     for (( row = top; row <= top + 4; row++ )); do
-        out+=$'\e'"[${row};${left}H"$'\e'"[48;2;0;0;0m"$(_blank "$NW")
+        out+=$'\e'"[${row};${left}H"$body$(_blank "$w")
     done
-
-    local body=$'\e'"[48;2;0;0;0m"$'\e'"[38;2;255;106;193m"
-    out+=$'\e'"[${top};${left}H${body}+${rule}+"
-    local brow=$(( top + 4 ))
-    out+=$'\e'"[${brow};${left}H${body}+${rule}+"
-
-    # prompt row
-    local prow=$(( top + 1 ))
-    out+=$'\e'"[${prow};${left}H${body}|"
-    out+=$'\e'"[38;2;245;245;245m  $PROMPT"
-    out+=$(_blank $(( inner - $(_cells "$PROMPT") - 2 )))
-    out+=$'\e'"[38;2;255;106;193m|"
-
-    # the field: what has been typed, a caret, then the rest of the row
-    local frow=$(( top + 2 ))
-    local field=" $NAME_VALUE"
-    local used; used=$(_cells "$field")
-    out+=$'\e'"[${frow};${left}H${body}|"
-    out+=$'\e'"[38;2;255;255;255m$field"
-    # the caret is one cell either way: reversed when typing, plain when the OK
-    # row has the focus.  Emitting nothing here used to shorten the row and pull
-    # the right wall one cell left.
+    out+=$'\e'"[$(( top + 1 ));$(( left + 2 ))H"$body$text"${PROMPT:0:$(( w - 4 ))}"
+    out+=$'\e'"[$(( top + 2 ));$(( left + 2 ))H"$body$text"${NAME_VALUE:0:$(( w - 5 ))}"
+    if (( NAME_FOCUS )); then out+=$esc_rev" "$esc_revoff; fi
+    out+=$'\e'"[$(( top + 3 ));$(( left + 3 ))H"$body
     if (( NAME_FOCUS )); then
-        out+=$esc_rev" "$esc_revoff
+        out+=$dim"  OK"
     else
-        out+=$'\e[0m'"$body "
+        out+=$text$'\e[1m'" > OK"$'\e[22m'
     fi
-    out+=$'\e'"[38;2;255;106;193m"
-    out+=$(_blank $(( inner - used - 1 )))
-    out+=$'\e'"[38;2;255;106;193m|"
-
-    # OK row
-    local orow=$(( top + 3 ))
-    out+=$'\e'"[${orow};${left}H${body}|"
-    if (( NAME_FOCUS )); then
-        out+=$'\e'"[38;2;170;170;180m   OK"
-    else
-        out+=$FONT_ON" > OK"$FONT_OFF
-    fi
-    out+=$'\e'"[38;2;255;106;193m"
-    out+=$(_blank $(( inner - 5 )))
-    out+=$'\e'"[38;2;255;106;193m|"
-
     printf '%s' "$out"$'\e[0m'
 }
 
