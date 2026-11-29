@@ -69,13 +69,16 @@ exec /usr/bin/awk "$@"
         pink = b'\x1b[38;2;255;106;193m'
         assert b'\x1b[11;71H\x1b[0m' + pink + '┌'.encode() in output, 'missing pink top outline'
         assert b'\x1b[13;71H\x1b[0m' + pink + '└'.encode() in output, 'missing pink bottom outline'
+        assert b'\x1b[12;71H\x1b[0m' + pink + '⣿'.encode() in output, 'missing solid left edge'
+        right = 73 + len(matches[-1]) + 1
+        assert (f'\x1b[12;{right}H' + '⣿').encode() in output, 'missing solid right edge'
         winner = ('sayori', 'natsuki', 'yuri')[scores[matches[-1].decode()].index(3)]
         before = log.read_text().split('FRAME\n')[-1]
         start = re.search(r'^sp \d+ ' + winner + r' (\d+) (\d+)', before, re.M)
         assert start, before
         start_x, floor_y = map(int, start.groups())
         os.write(fd, b' ')
-        drain(1.5)
+        drain(2.5)
         frames = log.read_text().split('FRAME\n')
         hops = []
         for frame in frames:

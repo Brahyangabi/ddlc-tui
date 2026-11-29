@@ -1893,7 +1893,7 @@ _poem_words_draw() {
             if (( row > 1 )); then
                 printf '\033[%d;%dH\033[0m\033[38;2;255;106;193m┌%s┐' "$(( row - 1 ))" "$left" "$outline"
             fi
-            printf '\033[%d;%dH\033[0m\033[38;2;255;106;193m│\033[%d;%dH│' "$row" "$left" "$row" "$right"
+            printf '\033[%d;%dH\033[0m\033[38;2;255;106;193m⣿\033[%d;%dH⣿' "$row" "$left" "$row" "$right"
             if (( row < ROWS )); then
                 printf '\033[%d;%dH\033[0m\033[38;2;255;106;193m└%s┘' "$(( row + 1 ))" "$left" "$outline"
             fi
