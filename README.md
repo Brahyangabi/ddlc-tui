@@ -103,7 +103,14 @@ line written as `mc: ...` in a scene shows it in the name plate:
 browser launcher exists (`xdg-open`, `open`, `sensible-browser`, `x-www-browser`).
 If none of them work, Help turns red instead of failing silently.
 
-**Load Game** and **Settings** do nothing yet.  **Close** leaves the game.
+**Load Game** opens the saved-slot picker. **Settings**, also available from
+the dialogue box, opens a pink panel with Text Speed, Music Volume, Sound
+Volume and Mute All. Use up/down to choose a label; press space or enter to
+adjust a slider with left/right, then press it again to finish. Mute All toggles
+with space or enter. Escape exits adjustment first, then closes the panel. The
+right column is a display, not a separate selection. Settings are saved in
+`filesystem/game/settings` (or under `DDLC_FS_DIR`) and apply across runs.
+**Close** leaves the game.
 
 ## Scenes
 
@@ -368,8 +375,9 @@ rewritten while it types: the frame, the plate and the stage underneath do not
 change, so this is one small write per character rather than a full repaint, and
 it does not reintroduce the flicker the box used to have.  Pressing a key
 while a line is typing finishes it and stops there; the next press advances, the
-way the game behaves.  `DDLC_TYPE_MS` sets the per-character delay
-(default 12ms, `0` disables it), and the animation is skipped entirely when the
+way the game behaves. The Settings text-speed slider sets the per-character
+delay (default 12ms, fastest disables typing). `DDLC_TYPE_MS` can override the
+initial delay for a process; changing the slider applies the new value. The animation is skipped entirely when the
 output is piped or the terminal is not interactive, which is what keeps the
 renderer testable.
 

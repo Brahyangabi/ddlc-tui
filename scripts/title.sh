@@ -25,6 +25,7 @@ export DDLC_ROOT
 . "$here/lib/filesystem.sh"
 . "$here/lib/saves.sh"
 . "$here/lib/prompt.sh"
+. "$here/lib/settings.sh"
 
 ESC=$'\e'
 COLS=0
@@ -470,7 +471,10 @@ while :; do
                     open_help || HELP_FAILED=1
                     ;;
                 settings)
-                    :   # not built yet
+                    _tty_raw || continue
+                    _settings_open
+                    _tty_restore
+                    _paint_all; DRAWN_SEL=$SEL
                     ;;
                 close)
                     music_sfx_finish

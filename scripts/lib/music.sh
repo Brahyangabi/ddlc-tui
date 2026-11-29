@@ -155,14 +155,16 @@ music_resolve() {
 
 _music_set_vol() {
     MUSIC_VOL=$1
-    _music_send "{\"command\":[\"set_property\",\"volume\",$1]}"
+    local effective=$(( $1 * ${SET_MUSIC:-100} / 100 ))
+    (( ${SET_MUTE:-0} )) && effective=0
+    _music_send "{\"command\":[\"set_property\",\"volume\",$effective]}"
 }
 
 # Ramp to silence.  Steps are timed against the clock rather than by sleeping a
 # fixed amount, so a slow machine drops volume steps instead of taking longer
 # than the requested fade.
 music_fade() {
-    local ms=${1:-$MUSIC_FADE} steps=$MUSIC_STEPS i start now target elapsed
+    local ms=${1:-$MUSIC_FADE} steps=$MUSIC_STEPS i start now target elapsed initial=$MUSIC_VOL
     [[ -n $MUSIC_NOW ]] || return 0
     (( ms > 0 )) || return 0
     (( steps < 1 )) && steps=1
@@ -171,7 +173,7 @@ music_fade() {
     # the ramp starts from wherever the volume actually is, so a fade called
     # twice in a row does not jump back to full first
     for ((i = 1; i <= steps; i++)); do
-        target=$(( 100 - (100 * i / steps) ))
+        target=$(( initial - (initial * i / steps) ))
         _music_set_vol "$target"
         _music_now; elapsed=$(( MUSIC_CLOCK - start ))
         # The clock is in microseconds (EPOCHREALTIME with the point removed),
@@ -249,6 +251,7 @@ SND_CONFIRM_PID=""
 music_sfx() {
     local name=${1:-} path=""
     [[ -n $name ]] || return 0
+    (( ${SET_MUTE:-0} )) && return 0
     path=$SND_DIR/${name%.ogg}.ogg
     [[ -r $path ]] || return 0
     # Only if there is a player at all.  A machine with no mpv gets silence, not
@@ -263,7 +266,7 @@ music_sfx() {
     # is no mpv option called "input", so the --input-terminal=no this used to pass was an
     # unknown option, and mpv exits at startup rather than playing anything.
     "$SND_MPV" --no-video --no-terminal --really-quiet --audio-display=no \
-        --input-terminal=no --volume=100 -- "$path" >/dev/null 2>&1 &
+        --input-terminal=no --volume="${SET_SOUND:-100}" -- "$path" >/dev/null 2>&1 &
     [[ ${name%.ogg} == select2 ]] && SND_CONFIRM_PID=$!
     # Reap finished cues without waiting on them: each one is a process, and a
     # menu session makes a lot of them.

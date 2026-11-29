@@ -38,6 +38,7 @@ if typeset -f _music_warn >/dev/null; then _music_warn() { _scene_no_music "$1";
 . "$here/lib/filesystem.sh"
 . "$here/lib/saves.sh"
 . "$here/lib/prompt.sh"
+. "$here/lib/settings.sh"
 
 ESC=$'\e'
 die()  { printf 'scene.sh: %s\n' "$1" >&2; exit "${2:-1}"; }
@@ -1369,12 +1370,10 @@ _button_menu() {
     return 0
 }
 
-# Settings is not written yet: say so in the box rather than doing nothing,
-# because a button that does nothing reads as a bug.
+# The caller already owns the raw terminal; repaint the scene after the modal.
 _prompt_settings() {
-    printf '%s' "$(_prompt_erase)"
-    _notify "Settings: not built yet"
-    return 0
+    _settings_open
+    _repaint_frame
 }
 
 # One line of text where the box's next line would be.  Used for the little
@@ -1634,7 +1633,7 @@ show_line() {
 #
 # The rows come from the same _dlg_wrap the final frame uses, so what is typed is
 # laid out exactly like what stays on screen: no re-wrapping, no shift at the end.
-TYPE_MS=${DDLC_TYPE_MS:-12}      # per character; 0 turns the animation off
+# TYPE_MS is loaded from settings.sh; 0 turns the animation off.
 
 # Rewrite just the text rows, for the given already-wrapped lines.  This has to
 # agree with _dialogue_frame row for row, including the padding to the right
