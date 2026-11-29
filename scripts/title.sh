@@ -18,7 +18,7 @@
 set -uo pipefail
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-DDLC_ROOT=$(cd -- "$here/.." && pwd)
+DDLC_ROOT=${DDLC_ROOT:-$(cd -- "$here/.." && pwd)}
 export DDLC_ROOT
 . "$here/lib/sprites.sh"
 . "$here/lib/music.sh"
@@ -44,6 +44,8 @@ while (($#)); do
 done
 
 TITLE_ART="$DDLC_ROOT/startscreens/startscreen1.ans"
+TEAM_ART="$DDLC_ROOT/startscreens/teamsalvato.ans"
+WARNING_ART="$DDLC_ROOT/startscreens/warning.ans"
 SCENE_AFTER="$here/scenes/first-scene-act1.txt"
 HELP_URL="https://doki-doki-literature.club/README.html"
 
@@ -186,15 +188,15 @@ _paint_name() {
 # render.awk writes one row per line for backgrounds, which is what a title
 # screen wants: the cursor ends up below the art, and the menu is drawn over it
 # with absolute cursor moves afterwards.
-_paint_art() {   # _paint_art [ALPHA]
-    local plan a=${1:-1}
+_paint_art() {   # _paint_art [ALPHA] [FILE]
+    local plan a=${1:-1} art=${2:-$TITLE_ART}
     plan=$(mktemp "${TMPDIR:-/tmp}/ddlc-title.XXXXXX") || return 1
     # A background layer, but drawn as a full-screen sprite: the sprite path
     # takes an alpha, which is what fades it in.  Position 1,1 and scale 1 at the
     # art's own size covers the screen exactly.
     printf 'sp 1 title 1 1 1 %s\n' "$a" > "$plan"
     LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
-        -v HASKEY=0 -v KEYFLOOD=0 -f "$here/lib/render.awk" "$plan" "$TITLE_ART" |
+        -v HASKEY=0 -v KEYFLOOD=0 -f "$here/lib/render.awk" "$plan" "$art" |
         tr -d '\n'
     rm -f "$plan"
 }
@@ -371,18 +373,44 @@ trap cleanup EXIT
 printf '%s[?25l' "$ESC"          # the cursor stays hidden: this is a game screen
 printf '%s[H%s[2J' "$ESC" "$ESC"
 
-# fade the art in: a handful of frames, brightening and settling in size
-# The title theme starts with the art.  music_play is silent when there is no
-# player or no music folder, so a machine without mpv still gets a title screen.
-music_play 1.01
-printf '%s[H' "$ESC"
-if (( WAIT )); then
-    for a in 0.25 0.45 0.65 0.82 1; do
-        printf '%s[H' "$ESC"
-        _paint_art "$a"
+# Fade each image through black. Clear between different art files so a
+# smaller or transparent image cannot leave the previous image behind.
+_intro_fade() {
+    local art=$1 direction=$2 a
+    local -a levels
+    if [[ $direction == in ]]; then levels=(0.25 0.45 0.65 0.82 1)
+    else levels=(0.82 0.65 0.45 0.25 0.05); fi
+    for a in "${levels[@]}"; do
+        _paint_art "$a" "$art"
         sleep 0.04
     done
+}
+_intro_clear() { printf '%s[0m%s[40m%s[2J%s[H' "$ESC" "$ESC" "$ESC" "$ESC"; }
+
+if (( WAIT )); then
+    if [[ -r $TEAM_ART ]]; then
+        _intro_clear
+        _paint_art 1 "$TEAM_ART"
+        sleep 1.5
+        _intro_fade "$TEAM_ART" out
+    else
+        printf 'title.sh: missing intro art: %s (skipping)\n' "$TEAM_ART" >&2
+    fi
+    if [[ -r $WARNING_ART ]]; then
+        _intro_clear
+        _intro_fade "$WARNING_ART" in
+        sleep 2
+        _intro_fade "$WARNING_ART" out
+    else
+        printf 'title.sh: missing intro art: %s (skipping)\n' "$WARNING_ART" >&2
+    fi
+    _intro_clear
+    # The title theme begins with the title, not with the startup cards.
+    music_play 1.01
+    _intro_fade "$TITLE_ART" in
 else
+    # Capture mode stays immediate and does not wait through startup cards.
+    music_play 1.01
     _paint_art 1
 fi
 _paint_menu

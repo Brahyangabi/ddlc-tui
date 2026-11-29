@@ -56,8 +56,13 @@ preferred, purely because the other two stall waiting for a reply.
 ./scripts/title.sh
 ```
 
-The DDLC title art fades in, then the menu sits down the left side: **New Game**,
-**Load Game**, **Settings**, **Help**, **Close**.  Arrow keys move, space or
+On startup, `startscreens/teamsalvato.ans` appears for about 1.5 seconds, then
+fades out; `startscreens/warning.ans` fades in for about 2 seconds and fades
+out before the title art fades in. If an intro asset is missing, the game warns
+and skips that screen. `--no-wait` skips the startup sequence for captures.
+
+The menu sits down the left side: **New Game**, **Load Game**, **Settings**,
+**Help**, **Close**. Arrow keys move, space or
 enter chooses.  Nothing is selected at first -- down lands on New Game, up lands
 on Close -- and the list does not wrap.  Only the selected entry is drawn bright
 and bold.
