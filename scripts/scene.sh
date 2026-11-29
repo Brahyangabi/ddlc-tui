@@ -1845,7 +1845,7 @@ _poem_words_draw() {
     local i row col word colour max_width
     for (( i=0; i<${#POEM_WORDS[@]}; i++ )); do
         row=$(( 12 + (i % 5) * 5 ))
-        if (( i < 5 )); then col=105; max_width=40; else col=150; max_width=45; fi
+        if (( i < 5 )); then col=70; max_width=30; else col=105; max_width=32; fi
         (( row <= ROWS && col < COLS )) || continue
         (( max_width > COLS - col )) && max_width=$(( COLS - col ))
         word=${POEM_WORDS[$i]:0:max_width}
