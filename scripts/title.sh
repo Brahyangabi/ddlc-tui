@@ -111,7 +111,7 @@ HELP_FAILED=0
 MENU_TOP=0 MENU_LEFT=0 MENU_STEP=2
 # "close to the left border but not left-middle, a little under middle"
 menu_layout() {
-    MENU_LEFT=4
+    MENU_LEFT=9
     # mid-height, then a little below it
     MENU_TOP=$(( ROWS / 2 + ROWS / 10 ))
     local bottom=$(( MENU_TOP + (${#MENU[@]} - 1) * MENU_STEP ))
