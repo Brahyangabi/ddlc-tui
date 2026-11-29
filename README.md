@@ -300,6 +300,16 @@ screen while she leaves, so the box does not blink.
 staged off screen: `hide sayori`, `pose sayori ori16`, `unhide sayori`.  She
 comes back in the new art.
 
+### Outlined-text experiment
+
+`scripts/outline-preview.sh` shows a standalone pixel-font experiment with
+white text outlined in black on pink and white text outlined in purple on a
+white nameplate. It uses truecolor half-block cells and requires ImageMagick
+(`convert`) with the DejaVu Sans font, plus a terminal at least 80 columns
+wide. Press any key to leave. This is a preview only: the normal dialogue and
+its typewriter still use terminal text, and the game does not require
+ImageMagick.
+
 ### The dialogue box
 
 Dialogue is drawn by the runtime, not by an `.ans` sprite: a box in a terminal
