@@ -1817,7 +1817,7 @@ v_stopmusic() {
 # Keep the stickers at their original cell size and bottom-align them; their
 # hop variants and word selection will be added when the minigame is built.
 v_poem() {
-    local act=${1:-} name path row col=2 i=0 key
+    local act=${1:-} name path row col=2 draw_col i=0 key
     [[ $act == act1 ]] || { warn "poem: unknown variant '$act' (available: act1)"; return 0; }
     (( FASTFORWARD )) && return 0
 
@@ -1836,8 +1836,14 @@ v_poem() {
         (( row < 1 )) && row=1
         sticker_files+=("$path")
         i=$(( i + 1 ))
-        [[ $name == yuri ]] && col=$(( col + 20 ))
-        printf 'sp %d %s %d %d 1 1\n' "$i" "$name" "$col" "$row" >> "$_plan"
+        # Offsets are independent, so moving one sticker leaves the others put.
+        draw_col=$col
+        case $name in
+            sayori)  draw_col=$(( col + 5 )) ;;
+            natsuki) draw_col=$(( col + 10 )) ;;
+            yuri)    draw_col=$(( col + 20 )) ;;
+        esac
+        printf 'sp %d %s %d %d 1 1\n' "$i" "$name" "$draw_col" "$row" >> "$_plan"
         local width
         width=$(awk -v w="${FILE_W[$path]}" 'BEGIN { printf "%d", w }')
         col=$(( col + width + 2 ))
