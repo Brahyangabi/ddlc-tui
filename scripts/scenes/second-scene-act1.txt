@@ -1,8 +1,13 @@
 # Act 1, the clubroom.  Sayori introduces the new member.
+
 #
+
 # Speakers are named the way the protagonist knows them, which is not the way
-# the art is named.  `<yuri>` after a display name says which character is
+
+# the art is named.  <yuri> after a display name says which character is
+
 # speaking: the plate shows "Girl 1", the pose, the scale when she talks and the
+
 # save file all go by yuri.
 
 bg clubroom
@@ -10,10 +15,13 @@ bg clubroom
 cast none
 
 # 1.00 is the clubroom version, which was never on the OST
+
 playmusic 1.00
 
 # The pose goes down before she is on screen, so she walks on in it instead of
+
 # arriving in the default art and changing a beat later.
+
 sayori pose ori1
 
 intrude sayori
@@ -157,65 +165,165 @@ cast none
 text The girls have a few desks arranged to form a table.
 
 text As Sayori mentioned, it's been widened so that there is one space next to Monika and one space next to Sayori.
+
 text Natsuki and Yuri walk over to the corner of the room, Where Natsuki grabs a wrapped tray and Yuri opens the closet.
+
 text Still feeling awkward, I take a seat next to Sayori.
+
 text Natsuki proudly marches back to the table, tray in hand.
 
 natsuki pose nz
+
 cast natsuki
+
 natsuki: Okaaay, are you ready?
+
 natsuki: ...Ta-daa!
 
 sayori pose ori13
+
 monika pose nikaa8
 
 cast sayori natsuki monika
+
 unhide monika
+
 sayori: Uwooooah!
 
 text Natsuki lifts the foil off the tray to reveal a dozen white, fluffy cupcakes decorated to look like little cats.
+
 text The whiskers are drawn with icing, and little pieces of chocolate were used to make ears.
 
 sayori pose ori18: So cuuuute~!
+
 monika pose nikaa14: I had no idea you were so good at baking, Natsuki!
+
 natsuki pose nd: Ehehe. Well, you know.
+
 natsuki: Just hurry and take one!
 
 text Sayori grabs one first, then Monika. I follow.
+
 sayori pose ori17: It's delicious!
+
 text Sayori talks with her mouth full and has already managed to get icing on her face.
+
 text I turn the cupcake around in my fingers, looking for the best angle to take a bite.
 
 natsuki pose schoolb
+
 cast natsuki
+
 text Natsuki is quiet.
+
 text I can't help but notice her sneaking glances in my direction.
 
 text Is she waiting for me to take a bite?
+
 text I finally bite down.
+
 text The icing is sweet and full of flavor—I wonder if she made it herself.
+
 mc: This is really good.
+
 mc: Thank you, Natsuki.
+
 natsuki pose h23: W-Why are you thanking me? It's not like I...!
+
 slanted (Haven't I heard this somewhere before...?)
+
 natsuki pose h22: ...Made them for you or anything.
+
 mc: Eh? I thought you technically did. Sayori said—
+
 natsuki pose turnedaway4: Well, maybe!
-natsuki: But not for, y-you know, *you!* Dummy...
+
+natsuki: But not for, y-you know, you! Dummy...
+
 mc: Alright, alright...
 
 cast none
+
 text I give up on Natsuki's weird logic and dismiss the conversation.
+
 text Yuri returns to the table, carrying a tea set.
+
 text She carefully places a teacup in front of each of us before setting down the teapot next to the cupcake tray.
 
 hide monika
+
 monika pose ika1
+
 yuri pose yuri2
+
 cast yuri monika
+
 mc: You keep a whole tea set in this classroom?
+
 yuri: Don't worry, the teachers gave us permission.
+
 yuri: After all, doesn't a hot cup of tea help you enjoy a good book?
+
 mc: Ah... I-I guess...
+
 unhide monika
+
 monika: Ehehe, don't let yourself get intimidated, Yuri's just trying to impress you.
+
+yuri pose pose3n3 jumps: Eh?! T-That's not...
+
+text Insulted, Yuri looks away.
+
+yuri pose yslookaway: I meant that, you know...
+
+mc: I believe you.
+
+mc: Well, tea and reading may not be a pastime for me, but I at least enjoy tea.
+
+yuri pose ybashfulsmile2: I'm glad...
+
+text Yuri faintly smiles to herself in relief.
+
+text Monika raises an eyebrow, then smiles at me.
+
+monika pose mon1
+
+hide sayori yuri
+
+cast sayori monika yuri
+
+monika: So, what made you consider the Literature Club?
+
+mc: Um...
+
+text I was afraid of this question.
+
+text Something tells me I shouldn't tell Monika that I was practically dragged here by Sayori.
+
+mc: Well, I haven't joined any clubs yet, and Sayori seemed really happy here, so...
+
+monika pose mon10: That's okay! Don't be embarrassed!
+
+monika pose mon2: We'll make sure you feel right at home, okay?
+
+monika: As president of the Literature Club, it's my duty to make the club fun and exciting for everyone!
+
+monika pose mon1
+
+mc: Monika, I'm surprised.
+
+mc: How come you decided to start your own club?
+
+mc: You could probably be a board member for any of the major clubs.
+
+mc: Weren't you a leader of the debate club last year?
+
+monika pose 3aa: Ahaha, well, you know...
+
+monika: To be honest, I can't stand all of the politics around the major clubs.
+
+monika: It feels like nothing but arguing about the budget and publicity and how to prepare for events...
+
+monika: I'd much rather take something I personally enjoy and make something special out of it.
+
+monika pose mon2: And if it encourages others to get into literature, then I'm fulfilling that dream!
