@@ -66,6 +66,8 @@ with tempfile.TemporaryDirectory() as tmp:
         out = subprocess.check_output([str(root / 'scripts/scene.sh'), '--no-wait',
                                        '--cols', str(cols), '--rows', '24', str(scene)], env=env)
         cells, colors = screen(out, cols)
+        assert 'Hello there.' in ''.join(cells[14]), (cols, ''.join(cells[14]))
+        assert 'Hello there.' not in ''.join(cells[15])
         row = cells[21]
         assert row[left - 1] == ' ' and row[right - 1] == ' ', (cols, ''.join(row))
         assert colors[21][left - 1] == colors[21][right - 1] == (255, 182, 215)
