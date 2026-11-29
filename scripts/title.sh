@@ -387,6 +387,9 @@ _intro_fade() {
 }
 _intro_clear() { printf '%s[0m%s[40m%s[2J%s[H' "$ESC" "$ESC" "$ESC" "$ESC"; }
 
+# Start the theme before the intro cards, so it is already underway when the
+# title art fades in. Missing audio remains nonfatal, as elsewhere in the game.
+music_play 1.01
 if (( WAIT )); then
     if [[ -r $TEAM_ART ]]; then
         _intro_clear
@@ -405,12 +408,9 @@ if (( WAIT )); then
         printf 'title.sh: missing intro art: %s (skipping)\n' "$WARNING_ART" >&2
     fi
     _intro_clear
-    # The title theme begins with the title, not with the startup cards.
-    music_play 1.01
     _intro_fade "$TITLE_ART" in
 else
     # Capture mode stays immediate and does not wait through startup cards.
-    music_play 1.01
     _paint_art 1
 fi
 _paint_menu
