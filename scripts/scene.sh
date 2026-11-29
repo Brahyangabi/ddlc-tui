@@ -1528,7 +1528,10 @@ v_hide() {
 # than appearing, because she is coming back into view; `cast` does the same
 # thing and also re-lays-out everyone else.
 v_unhide() {
-    local who
+    local who changed=0
+    # Start every actor at their current state. Without a fresh snapshot, the
+    # previous hide's starting alpha can make another character flash back in.
+    snapshot
     for who in "$@"; do
         [[ -n $who ]] || continue
         who=$(ddlc_character_of "$who" 2>/dev/null || printf '%s' "$who")
@@ -1537,6 +1540,7 @@ v_unhide() {
         # the two is the difference between her coming back and staying gone.
         who=${who,,}
         [[ -n ${A_VAR[$who]:-} ]] || continue
+        changed=1
         unset 'HIDDEN[$who]'
         if (( FASTFORWARD )); then
             # She is being drawn again: full alpha, and not hidden any more.
@@ -1552,7 +1556,8 @@ v_unhide() {
         T_ALPHA[$who]=1
         T_SCALE[$who]=${T_SCALE[$who]:-$SPEAK_IDLE}
     done
-    tween "$APPEAR_MS"
+    (( changed )) && tween "$APPEAR_MS"
+    return 0
 }
 
 # _speaker NAME -- resize the cast for who is talking: she steps up to full size,
