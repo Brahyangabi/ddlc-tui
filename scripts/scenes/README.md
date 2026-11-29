@@ -56,7 +56,9 @@ track or `stopmusic`/`fadeoutmusic` changes or stops it normally.
 
 Consecutive `popup` lines create one pink popup; a blank line or another
 command ends the group. A title and body are both optional, and long text wraps.
-Colors are optional (default white) and go at the end of each line:
+Titles are centered above the body, with a blank row between them. Buttons
+are centered at the bottom, with space between choices. Colors are optional
+(default white) and go at the end of each line:
 
     popup title: It's time to write a poem!<black>
     popup body: Pick words your favorite club member will like.<black>
