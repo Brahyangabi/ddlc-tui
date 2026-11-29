@@ -1836,6 +1836,7 @@ v_poem() {
         (( row < 1 )) && row=1
         sticker_files+=("$path")
         i=$(( i + 1 ))
+        [[ $name == yuri ]] && col=$(( col + 5 ))
         printf 'sp %d %s %d %d 1 1\n' "$i" "$name" "$col" "$row" >> "$_plan"
         local width
         width=$(awk -v w="${FILE_W[$path]}" 'BEGIN { printf "%d", w }')
