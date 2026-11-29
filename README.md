@@ -93,7 +93,8 @@ Cues are their own short-lived mpv process, deliberately not the music player.
 mpv's `append-play` only starts a new file when nothing is playing, so a cue
 pushed into the looping music's playlist just queues up and is never heard.
 
-The title theme (`music/1.01 ...`) starts with the art.  Choosing New Game fades
+The title theme (`music/1.01 ...`) starts before the startup cards, so it is
+already playing when the title art appears. Choosing New Game fades
 it out over a second, then the scene takes over -- the scene decides what plays
 next, so a scene with no `playmusic` in it opens in silence.
 
