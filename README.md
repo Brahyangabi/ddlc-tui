@@ -56,8 +56,8 @@ preferred, purely because the other two stall waiting for a reply.
 ./scripts/title.sh
 ```
 
-On startup, `startscreens/teamsalvato.ans` appears for about 1.5 seconds, then
-fades out; `startscreens/warning.ans` fades in for about 2 seconds and fades
+On startup, `startscreens/teamsalvato.ans` appears for about 2.5 seconds, then
+fades out; `startscreens/warning.ans` fades in for about 3 seconds and fades
 out before the title art fades in. If an intro asset is missing, the game warns
 and skips that screen. `--no-wait` skips the startup sequence for captures.
 

@@ -51,8 +51,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert b'missing intro art:' in data and b'ZZZZZZ' in data
             else:
                 assert all(letter in times for letter in (b'TTTTTT', b'WWWWWW', b'ZZZZZZ')), times
-                assert times[b'WWWWWW'] - times[b'TTTTTT'] >= 1.5, times
-                assert times[b'ZZZZZZ'] - times[b'WWWWWW'] >= 2, times
+                assert times[b'WWWWWW'] - times[b'TTTTTT'] >= 2.5, times
+                assert times[b'ZZZZZZ'] - times[b'WWWWWW'] >= 3, times
                 assert b'\x1b[38;2;197;197;197mTTTTTT' in data, 'team fade missing'
                 assert b'\x1b[38;2;60;60;60mWWWWWW' in data, 'warning fade missing'
                 assert b'\x1b[38;2;60;60;60mZZZZZZ' in data, 'title fade missing'
