@@ -66,6 +66,9 @@ exec /usr/bin/awk "$@"
         drain(.5)
         matches = re.findall(rb'\x1b\[12;73H\x1b\[0m\x1b\[1m\x1b\[4m\x1b\[38;2;255;255;255m([^\x1b]+)', output)
         assert matches, 'no highlighted word'
+        pink = b'\x1b[38;2;255;106;193m'
+        assert b'\x1b[11;71H\x1b[0m' + pink + '┌'.encode() in output, 'missing pink top outline'
+        assert b'\x1b[13;71H\x1b[0m' + pink + '└'.encode() in output, 'missing pink bottom outline'
         winner = ('sayori', 'natsuki', 'yuri')[scores[matches[-1].decode()].index(3)]
         before = log.read_text().split('FRAME\n')[-1]
         start = re.search(r'^sp \d+ ' + winner + r' (\d+) (\d+)', before, re.M)
