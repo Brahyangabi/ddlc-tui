@@ -447,4 +447,5 @@ sayori: Hey, <mc>, since we're already here, do you want to walk home together?
 text That's right—Sayori and I never walk home together anymore because she always stayed after school for clubs.
 mc: Sure, might as well.
 sayori pose ori17: Yaay~
+continuemusic
 next third-scene-act1.txt

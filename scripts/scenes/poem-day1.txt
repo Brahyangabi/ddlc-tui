@@ -1,0 +1,8 @@
+bg notebook
+playmusic 1.03
+poem act1
+popup title: It's time to write a poem!<black>
+popup body: Pick words you think your favorite club member will like. Something good might happen with whoever likes your poem the most!<black>
+popup buttons: OK=close<white>
+
+next fourth-scene-act1.txt

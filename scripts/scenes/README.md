@@ -52,6 +52,22 @@ This applies to that handoff only. Without it, music stops at the transition as
 usual. In the next scene, the same `playmusic` track continues; a different
 track or `stopmusic`/`fadeoutmusic` changes or stops it normally.
 
+## Scene popups
+
+Consecutive `popup` lines create one pink popup; a blank line or another
+command ends the group. A title and body are both optional, and long text wraps.
+Colors are optional (default white) and go at the end of each line:
+
+    popup title: It's time to write a poem!<black>
+    popup body: Pick words your favorite club member will like.<black>
+    popup buttons: OK=close<white>
+
+Supported colors are black, white, red, green, blue, pink, purple and yellow.
+Space or Enter activates the selected button; `=close` closes the popup. A
+popup without buttons also closes with Space or Enter. For multiple buttons,
+separate `label=action` entries with commas and use arrows to select one;
+`close` is currently the supported action. In replay, earlier popups are skipped.
+
 ## Poem screen
 
 `poem act1` opens the Act 1 poem screen using the current background and music.
@@ -102,8 +118,8 @@ you want when capturing frames.
 
 `scripts/title.sh` is a program, not a scene: it draws the title art, runs the
 menu, asks for the player's name and then starts `first-scene-act1.txt` with
-`--player NAME`. The first scene continues into the completed clubroom scene,
-`second-scene-act1.txt`. Its next file, `third-scene-act1.txt`, has not been
-added yet.
+`--player NAME`. The first scene continues into the clubroom and walk-home
+scenes, then `poem-day1.txt`. Its next file, `fourth-scene-act1.txt`, has not
+been added yet.
 
 Any `mc: ...` line shows the player's name in the name plate.

@@ -1,0 +1,20 @@
+bg residential
+hide sayori natsuki yuri monika
+cast sayori natsuki yuri monika
+text With that, the two of us depart the clubroom and make our way home.
+text The whole way, my mind wanders back and forth between the four girls:
+unhide sayori
+text Sayori,
+unhide natsuki
+text Natsuki,
+unhide yuri
+text Yuri,
+unhide monika
+text and, of course, Monika.
+text Will I really be happy spending every day after school in a literature club?
+text Perhaps I'll have the chance to grow closer to one of these girls...
+cast none
+text Alright!
+text I'll just need to make the most out of my circumstances, and I'm sure good fortune will find me.
+text And I guess that starts with writing a poem tonight...
+next poem-day1.txt
