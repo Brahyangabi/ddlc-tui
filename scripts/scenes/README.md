@@ -27,6 +27,14 @@ You should not need `scale` at all: layout measures the *ink* in each `.ans`
 `--scale` in the argument list and `scale CHAR N` in a scene remain for art that
 is exported at the wrong size.
 
+## Poem screen
+
+`poem act1` opens the Act 1 poem screen using the current background and music.
+For now it shows the three idle stickers and stays open until the player quits
+with q or Escape; word selection and the 20-word ending are not implemented yet.
+In `--no-wait` or non-terminal capture mode it draws once and returns. Other act
+variants are reserved for later.
+
 ## Dialogue
 
 `name: text` puts a line up in the box and **waits for space or enter** before

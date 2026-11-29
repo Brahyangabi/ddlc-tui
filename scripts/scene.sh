@@ -115,6 +115,7 @@ scene.sh vocabulary -- a scene file is one directive per line
                           settles to idle; waits for space/enter
   text TEXT               narration -- also waits
   pause MS                wait
+  poem act1               show the Act 1 poem screen (word selection is not built yet)
   playmusic NN            start a track: NN is the number in the music folder,
                           so playmusic 1.02 plays "1.02 Ohayou Sayori!.ogg".
                           Anything already playing fades out first, then the
@@ -1812,6 +1813,56 @@ v_stopmusic() {
     music_stop
 }
 
+# The poem screen is its own interaction, not the regular character cast.
+# Keep the stickers at their original cell size and bottom-align them; their
+# hop variants and word selection will be added when the minigame is built.
+v_poem() {
+    local act=${1:-} name path row col=2 i=0 key
+    [[ $act == act1 ]] || { warn "poem: unknown variant '$act' (available: act1)"; return 0; }
+    (( FASTFORWARD )) && return 0
+
+    D_SHOWN=0; D_SHOWN_NEXT=0
+    draw
+    local -a sticker_files=()
+    : > "$_plan"
+    for name in sayori natsuki yuri; do
+        path=$_SPRITE_DIR/poems/${name}1.ans
+        if [[ ! -r $path ]]; then
+            warn "poem: missing sticker $path"
+            continue
+        fi
+        _measure "$path"
+        row=$(( ROWS - FILE_H[$path] + 1 ))
+        (( row < 1 )) && row=1
+        sticker_files+=("$path")
+        i=$(( i + 1 ))
+        printf 'sp %d %s %d %d 1 1\n' "$i" "$name" "$col" "$row" >> "$_plan"
+        local width
+        width=$(awk -v w="${FILE_W[$path]}" 'BEGIN { printf "%d", w }')
+        col=$(( col + width + 2 ))
+    done
+    if (( i )); then
+        LC_ALL=C awk -v PLAN="$_plan" -v TCOLS="$COLS" -v TROWS="$ROWS" -v NOBG=1 \
+            -v HASKEY=1 -v KEYFLOOD=1 -v KEYR=0 -v KEYG=0 -v KEYB=0 \
+            -f "$here/lib/render.awk" "$_plan" "${sticker_files[@]}" | tr -d '\036\r\n'
+    fi
+
+    # Until word selection exists, stay here rather than running past the poem.
+    # Capture/non-interactive mode draws once and returns. q or Esc lets a
+    # player leave the placeholder without having to kill the terminal.
+    (( WAIT )) && [[ -t 1 ]] || return 0
+    _tty_raw || return 0
+    while IFS= read -r -s -n1 key < /dev/tty; do
+        case $key in
+            q|Q) _tty_restore; exit 0 ;;
+            $'\e')
+                read_arrow && continue
+                _tty_restore; exit 0 ;;
+        esac
+    done
+    _tty_restore
+}
+
 # ---- poses ------------------------------------------------------------------
 # A character's art is a set of variants, so a "pose" is just swapping which
 # variant is in the slot.  `cast natsuki` puts whatever natsuki/ resolves to on
@@ -2396,6 +2447,7 @@ _run_line() {
         scale)    v_scale $rest ;;
         playmusic)  v_playmusic $rest ;;
         stopmusic)  v_stopmusic ;;
+        poem)       v_poem $rest ;;
         unveil)     v_unveil $rest ;;
         veil)       v_veil $rest ;;
         hide)       v_hide $rest ;;
