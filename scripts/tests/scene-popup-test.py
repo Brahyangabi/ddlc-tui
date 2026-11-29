@@ -60,6 +60,13 @@ with tempfile.TemporaryDirectory() as td:
         until(b'Second')
         os.write(master, b'\x1b[C')
         until(b'\x1b[1;4m Second ')
+        # Check that left navigates back, not just the initial highlight.
+        data = b''
+        os.write(master, b'\x1b[D')
+        until(b'\x1b[1;4m First ')
+        data = b''
+        os.write(master, b'\x1bOC')  # application-mode right arrow
+        until(b'\x1b[1;4m Second ')
         os.write(master, b'\n')
         assert p.wait(timeout=10) == 0
     finally:
