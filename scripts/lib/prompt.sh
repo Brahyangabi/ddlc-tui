@@ -4,7 +4,7 @@
 #
 # One box, used by everything that needs a number and a yes/no: the save and
 # load slot pickers, and later Settings.  It is the same furniture as the name
-# prompt on the title screen -- pink rules on black, a field you type into --
+# prompt on the title screen -- a pink panel with a field you type into --
 # but it lives here because scene.sh needs it too, and a scene is not the title
 # screen.
 #
@@ -38,11 +38,10 @@
 _DDLC_PROMPT_SOURCED=1
 
 _ESC=${ESC:-$'\e'}
-P_BLACK=$'\e[48;2;0;0;0m'
-P_PINK=$'\e[38;2;255;106;193m'
-P_WHITE=$'\e[38;2;245;245;245m'
-P_DIM=$'\e[38;2;170;170;180m'
-P_RED=$'\e[38;2;220;60;60m'
+P_BODY=$'\e[48;2;255;182;215m'
+P_TEXT=$'\e[38;2;55;22;46m'
+P_DIM=$'\e[38;2;110;50;85m'
+P_RED=$'\e[38;2;160;0;35m'
 P_REV=$'\e[7m'
 P_REVOFF=$'\e[27m'
 
@@ -55,7 +54,6 @@ PROMPT_FOCUS=0      # 0 = field, 1 = OK, 2 = Cancel
 PROMPT_VALIDATOR=""
 
 _p_blank() { local n=${1:-0} out=""; while (( n-- > 0 )); do out+=" "; done; printf '%s' "$out"; }
-_p_dash()  { local s; s=$(_p_blank "${1:-0}"); printf '%s' "${s// /-}"; }
 _p_cells() {
     local s=${1-} w=0 c i
     for (( i = 0; i < ${#s}; i++ )); do
@@ -65,7 +63,7 @@ _p_cells() {
     printf '%d' "$w"
 }
 
-# _prompt_geom -> P_L P_T P_W P_RULE  (left, top, inner width, the horizontal rule)
+# _prompt_geom -> P_L P_T P_W (left, top, inner width)
 # Wide enough for the question and the message, never wider than the screen.
 _prompt_geom() {
     local need w
@@ -80,75 +78,34 @@ _prompt_geom() {
     (( P_L < 1 )) && P_L=1
     P_T=$(( (ROWS - rows) / 2 + 1 ))
     (( P_T < 1 )) && P_T=1
-    P_RULE=$(_p_dash "$P_W")
 }
 
-# the panel, as one string.  Rows, from the top:
-#   +--------------+
-#   | the question |
-#   |              |   <- the field
-#   | why not      |   <- only when the number was refused
-#   |   OK  Cancel |
-#   +--------------+
+# Draw a borderless pink panel; repaint its full width before the text so
+# shortened values and validation messages do not leave stale characters.
 _prompt_paint() {
     _prompt_geom
-    local left=$P_L top=$P_T inner=$P_W out="" row
+    local left=$P_L top=$P_T width=$(( P_W + 2 )) out="" row
     local qrow=$(( top + 1 )) frow=$(( top + 2 )) mrow=$(( top + 3 )) brow=$(( top + 4 ))
-    local fill; fill=$(_p_blank "$inner")
-
-    # clear the whole panel, so a shortened line leaves nothing behind
+    local fill; fill=$(_p_blank "$width")
     for (( row = top; row <= top + 5; row++ )); do
-        out+=$_ESC"[$row;${left}H"$P_BLACK$fill
+        out+=$_ESC"[$row;${left}H"$P_BODY$fill
     done
-
-    out+=$_ESC"[${top};${left}H"$P_BLACK$P_PINK"+$P_RULE+"
-    out+=$_ESC"[${qrow};${left}H"$P_BLACK$P_PINK"|"$P_WHITE" "
-    out+=$PROMPT_TITLE
-    out+=$P_PINK$(_p_blank $(( inner - $(_p_cells "$PROMPT_TITLE") - 1 )))"|"
-
-    # the field: a caret while it has the focus, the number itself in red when
-    # it was refused
-    local colour=$P_WHITE
+    out+=$_ESC"[${qrow};$(( left + 2 ))H"$P_BODY$P_TEXT"${PROMPT_TITLE:0:$(( width - 4 ))}"
+    local colour=$P_TEXT
     (( PROMPT_BAD )) && colour=$P_RED
-    local text=" $PROMPT_VALUE"
-    local used; used=$(_p_cells "$text")
-    out+=$_ESC"[${frow};${left}H"$P_BLACK$P_PINK"|"$colour"$text"
-    if (( PROMPT_FOCUS == 0 )); then
-        out+=$P_REV" "$P_REVOFF
-    else
-        out+=" "
-    fi
-    used=$(( used + 1 ))
-    out+=$P_PINK$(_p_blank $(( inner - used )))"|"
-
-    # the reason, when there is one
-    out+=$_ESC"[${mrow};${left}H"$P_BLACK$P_PINK"|"
+    out+=$_ESC"[${frow};$(( left + 2 ))H"$P_BODY$colour"${PROMPT_VALUE:0:$(( width - 5 ))}"
+    if (( PROMPT_FOCUS == 0 )); then out+=$P_REV" "$P_REVOFF; fi
     if [[ -n $PROMPT_MSG ]]; then
-        out+=$P_RED" $PROMPT_MSG"
-        out+=$P_PINK$(_p_blank $(( inner - $(_p_cells "$PROMPT_MSG") - 1 )))
-    else
-        out+=$P_PINK$fill
+        out+=$_ESC"[${mrow};$(( left + 2 ))H"$P_BODY$P_RED"${PROMPT_MSG:0:$(( width - 4 ))}"
     fi
-    out+=$P_PINK"|"
-
-    # the buttons.  Reverse video marks the focused one -- the same treatment
-    # the caret gets, so "where the keyboard is" reads the same way twice.
-    out+=$_ESC"[${brow};${left}H"$P_BLACK$P_PINK"|"
     local ok=" OK " cancel=" Cancel "
-    local segs=0
-    segs=$(( $(_p_cells "$ok") + $(_p_cells "$cancel") ))
-    local pad=$(( inner - segs ))
-    local lpad=$(( pad / 2 ))
-    (( lpad < 1 )) && lpad=1
-    out+=$P_PINK$(_p_blank "$lpad")
-    if (( PROMPT_FOCUS == 1 )); then out+=$P_REV$P_WHITE"$ok"$P_REVOFF; else out+=$P_DIM"$ok"; fi
+    local offset=$(( (width - 14) / 2 ))
+    (( offset < 1 )) && offset=1
+    out+=$_ESC"[${brow};$(( left + offset ))H"$P_BODY
+    if (( PROMPT_FOCUS == 1 )); then out+=$P_TEXT$P_REV"$ok"$P_REVOFF; else out+=$P_DIM"$ok"; fi
     out+="  "
-    if (( PROMPT_FOCUS == 2 )); then out+=$P_REV$P_WHITE"$cancel"$P_REVOFF; else out+=$P_DIM"$cancel"; fi
-    out+=$P_PINK$(_p_blank $(( inner - lpad - segs - 2 )))"|"
-
-    out+=$_ESC"[${top};${left}H"$P_BLACK$P_PINK"+$P_RULE+"
-    out+=$_ESC"[0m"
-    printf '%s' "$out"
+    if (( PROMPT_FOCUS == 2 )); then out+=$P_TEXT$P_REV"$cancel"$P_REVOFF; else out+=$P_DIM"$cancel"; fi
+    printf '%s\033[0m' "$out"
 }
 
 # Wipe the panel: the caller has a frame to repaint under it.
