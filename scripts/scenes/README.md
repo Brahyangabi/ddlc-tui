@@ -34,10 +34,9 @@ It shows three wandering idle stickers and ten randomly chosen words in two
 columns. Arrow keys highlight a word; Enter or Space chooses it, adds its three
 scores and presents new words. The girl who gets three points hops using her
 reaction sticker; her idle movement can still happen during that hop. After 20
-choices the scene continues once the reaction lands. q or Escape
-quits without recording an unfinished poem. In `--no-wait` or non-terminal
-capture mode it draws once and returns without recording a result. Other act
-variants are reserved for later.
+choices the scene continues once the reaction lands. q and Escape do not quit
+the poem screen. In `--no-wait` or non-terminal capture mode it draws once and
+returns without recording a result. Other act variants are reserved for later.
 
 The latest completed Act 1 poem's scores and winner are saved under
 `filesystem/game/poem-act1.txt` (or `DDLC_FS_DIR/game/poem-act1.txt`). They

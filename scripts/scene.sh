@@ -1989,15 +1989,15 @@ v_poem() {
     local page_left=$(( POEM_X[yuri] + POEM_WIDTH[yuri] + 5 ))
     _poem_draw
 
-    # Capture mode emits a still. Interactive mode stays open until q/Escape;
-    # a short timed read lets idle animation and input share the same loop.
+    # Capture mode emits a still. Interactive mode stays open until 20 words
+    # are chosen; a short timed read lets idle animation and input share a loop.
     (( WAIT )) && [[ -t 1 ]] || return 0
     _tty_raw || return 0
     while :; do
         changed=0
         if IFS= read -r -s -n1 -t 0.05 key < /dev/tty; then
             case $key in
-                q|Q) _tty_restore; exit 0 ;;
+                q|Q) : ;;  # neither key abandons the poem
                 $'\e')
                     if read_arrow; then
                         local old_selection=$POEM_SELECTED candidate=$POEM_SELECTED
@@ -2019,9 +2019,7 @@ v_poem() {
                             music_sfx select1
                             changed=1
                         fi
-                    else
-                        _tty_restore; exit 0
-                    fi
+                    fi  # a bare Escape is ignored; arrows still navigate
                     ;;
                 ''|' '|$'\r'|$'\n')
                     if (( ! POEM_DONE && POEM_SELECTED >= 0 && POEM_SELECTED < ${#POEM_WORDS[@]} )); then

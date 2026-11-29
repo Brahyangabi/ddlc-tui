@@ -91,12 +91,11 @@ exec /usr/bin/awk "$@"
         assert any(abs(x - start_x) == 1 for x, y in hops), (start_x, hops)
         last = frames[-1]
         assert ('/' + winner + '1.ans>') in last and ('/' + winner + 'hop1.ans>') not in last, last
-        os.write(fd, b'q')
-        drain(.3)
-        _, status = os.waitpid(pid, 0)
-        pid = 0
-        assert os.waitstatus_to_exitcode(status) == 0
-        print('Word hop, three-row lift, idle movement and landing passed:', winner)
+        for key in (b'q', b'Q', b'\x1b'):
+            os.write(fd, key)
+            drain(.2)
+            assert os.waitpid(pid, os.WNOHANG)[0] == 0, 'poem closed on q or Escape'
+        print('Word hop, idle movement, landing and ignored quit keys passed:', winner)
     finally:
         if pid:
             try:
