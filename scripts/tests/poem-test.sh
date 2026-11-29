@@ -70,7 +70,19 @@ def wait_for(pattern, timeout=8):
 try:
     expected = [0, 0, 0]
     used = set()
-    for count in range(1, 21):
+    # q and a bare Escape do not end or advance the poem.
+    wait_for(rb'\x1b\[5;130H\x1b\[0m\x1b\[38;2;255;255;255m1/20')
+    for key in (b'q', b'\x1b'):
+        os.write(fd, key)
+        time.sleep(.15)
+        assert not os.waitpid(pid, os.WNOHANG)[0], 'poem exited on q/Escape'
+    # Wait for a redraw so the first turn follows the same path as later ones.
+    os.write(fd, b'\x1b[B')
+    (chosen,) = wait_for(rb'\x1b\[12;73H\x1b\[0m\x1b\[1m\x1b\[4m\x1b\[38;2;255;255;255m\x1b\[48;2;0;0;0m([^\x1b]+)')
+    used.add(chosen)
+    for i, point in enumerate(scores[chosen.decode()]): expected[i] += point
+    os.write(fd, b' ')
+    for count in range(2, 21):
         wait_for(rb'\x1b\[5;130H\x1b\[0m\x1b\[38;2;255;255;255m' + str(count).encode() + rb'/20')
         os.write(fd, b'\x1b[B')
         (chosen,) = wait_for(rb'\x1b\[12;73H\x1b\[0m\x1b\[1m\x1b\[4m\x1b\[38;2;255;255;255m\x1b\[48;2;0;0;0m([^\x1b]+)')
