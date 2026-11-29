@@ -2754,6 +2754,20 @@ _run_line() {
         _scene_popup_add "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
         return 0
     fi
+    # Explicit narration takes precedence over all speaker/pose shorthand.
+    # Colons (and even "pose" or <aliases>) inside its text are just prose.
+    if [[ $line =~ ^(text|say)[[:space:]]*:[[:space:]]*(.*)$ ]]; then
+        v_text "${BASH_REMATCH[2]}"
+        return 0
+    fi
+    if [[ ${line,,} =~ ^text[[:space:]]+ ]]; then
+        v_text "${line#*[[:space:]]}"
+        return 0
+    fi
+    if [[ ${line,,} =~ ^slanted[[:space:]]+ ]]; then
+        v_slanted "${line#*[[:space:]]}"
+        return 0
+    fi
     # "Girl 1<yuri> pose yuri2: ...", and "Girl 1<yuri>: ..." -- a display name
     # with the character it stands for in angle brackets.  This is the same
     # thing as a separate `alias Girl 1 yuri` line, written where it is needed,
@@ -2844,10 +2858,6 @@ _run_line() {
             jump|jumps|hop) v_jump "${BASH_REMATCH[1]}" ;;
             *) warn "unknown motion '${BASH_REMATCH[4]}' (try: jumps)" ;;
         esac
-        return 0
-    fi
-    if [[ $line =~ ^(text|say)[[:space:]]*:[[:space:]]*(.*)$ ]]; then
-        v_text "${BASH_REMATCH[2]}"   # "text: foo" is narration, not a speaker
         return 0
     fi
     if [[ $line == *:* && $line != bg* && $line != cast* ]]; then
