@@ -1,13 +1,8 @@
 # Act 1, the clubroom. Sayori introduces the new member.
-
 #
-
 # Speakers are named the way the protagonist knows them, which is not the way
-
 # the art is named. <yuri> after a display name says which character is
-
 # speaking: the plate shows "Girl 1", the pose, the scale when she talks and the
-
 # save file all go by yuri.
 
 bg clubroom
@@ -15,13 +10,10 @@ bg clubroom
 cast none
 
 # 1.00 is the clubroom version, which was never on the OST
-
 playmusic 1.00
 
 # The pose goes down before she is on screen, so she walks on in it instead of
-
 # arriving in the default art and changing a beat later.
-
 sayori pose ori1
 
 intrude sayori
@@ -238,7 +230,7 @@ mc: Eh? I thought you technically did. Sayori said—
 
 natsuki pose turnedaway4: Well, maybe!
 
-natsuki: But not for, y-you know, you! Dummy...
+natsuki: But not for, y-you know, *you!* Dummy...
 
 mc: Alright, alright...
 
@@ -395,29 +387,18 @@ text Maybe that's why they were all so delighted by the idea of a new member joi
 text Though I still don't really know if I can keep up with their level of enthusiasm about literature...
 
 cast yuri
-
-hide natsuki sayori
-
-cast natsuki yuri sayori
-
+hide natsuki monika
+cast natsuki yuri monika
 yuri: So, <mc>, what kinds of things do you like to read?
-
 mc: Well... Ah...
-
 text Considering how little I've read these past few years, I don't really have a good way of answering that.
-
 mc: ...Manga...
-
 text I mutter quietly to myself, half-joking.
-
 natsuki pose schoolb
-
+monika pose mon4
 unhide natsuki
-
 text Natsuki's head suddenly perks up.
-
 text It looks like she wants to say something, but she keeps quiet.
-
 hide natsuki
 
 yuri pose yu3: N-Not much of a reader, I guess...
@@ -432,4 +413,94 @@ mc: Anyway, what about you, Yuri?
 
 yuri pose yuriexhale: Well, let's see...
 
-text Yuri traces the rim of her teacup with her finger
+text Yuri traces the rim of her teacup with her finger.
+
+yuri pose yuri2: My favorites are usually novels that build deep and complex fantasy worlds.
+
+yuri: The level of creativity and craftsmanship behind them is amazing to me.
+
+yuri pose yuri4: And telling a good story in such a foreign world is equally impressive.
+
+text Yuri goes on, clearly passionate about her reading.
+
+text She seemed so reserved and timid since the moment I walked in, but it's obvious by the way her eyes light up that she finds her comfort in the world of books, not people.
+
+yuri pose yurispeedmeme: But you know, I like a lot of things.
+
+yuri: Stories with deep psychological elements usually immerse me as well.
+
+yuri pose y2hand: Isn't it amazing how a writer can so deliberately take advantage of your own lack of imagination to completely throw you for a loop?
+
+yuri: Anyway, I've been reading a lot of horror lately...
+
+mc: Ah, I read a horror book once...
+
+text I desperately grasp something I can relate to at the minimal level.
+
+text At this rate, Yuri might as well be having a conversation with a rock.
+
+unhide monika
+
+monika: Really? I wouldn't have expected that, Yuri.
+
+monika: For someone as gentle as you...
+
+yuri pose yuri2: I guess you could say that.
+
+yuri: But if a story makes me think, or takes me to another world, then I really can't put it down.
+
+yuri: Surreal horror is often very successful at changing the way you look at the world, if only for a brief moment.
+
+natsuki pose q322
+
+unhide natsuki
+
+natsuki: Ugh, I hate horror...
+
+yuri: Oh? Why's that?
+
+natsuki pose c3: Well, I just...
+
+text Natsuki's eyes dart over to me for a split second.
+
+natsuki pose q322: Never mind.
+
+monika pose mon1: That's right, you usually like to write about cute things, don't you, Natsuki?
+
+natsuki pose schooln: W-What?
+
+natsuki: What gives you that idea?
+
+monika pose ika2: You left a piece of scrap paper behind last club meeting.
+
+monika: It looked like you were working on a poem called—
+
+natsuki pose schoolo: Don't say it out loud!!
+
+natsuki: And give that back!
+
+monika pose mon10: Fine, fine~
+
+hide yuri monika
+
+sayori pose ori17
+
+intrude sayori
+
+sayori: Ehehe, your cupcakes, your poems...
+
+sayori: Everything you do is just as cute as you are~
+
+sayori behind natsuki
+
+text Sayori sidles up behind Natsuki and puts her hands on her shoulders.
+
+natsuki pose schools jumps: *I'm not cute!!*
+
+hide sayori
+
+stopintrude sayori
+
+cast natsuki
+
+mc: Natsuki, you write your own poems?

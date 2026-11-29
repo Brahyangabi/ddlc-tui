@@ -22,6 +22,11 @@ it: one is centred, two are left and right, three fill left/centre/right, four
 spread across.  Adding or removing one re-places everyone else, and the ones
 that move slide rather than jump.
 
+Use `sayori behind natsuki` when both characters are visible to slide Sayori
+slightly to Natsuki's left and deliberately draw her behind Natsuki. They stay
+in that arrangement until the cast is laid out again; a missing or hidden
+character produces a warning and the scene continues.
+
 You should not need `scale` at all: layout measures the *ink* in each `.ans`
 (padding excluded), so every sprite appears at its real size next to the others.
 `--scale` in the argument list and `scale CHAR N` in a scene remain for art that
