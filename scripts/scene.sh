@@ -1035,18 +1035,18 @@ v_exit() {
           'ENTER_SIDE[$name]' 'ENTER_POS[$name]'
 }
 
-# intrude: in, a beat, straight back out.  She appears at the nearest spot to
-# the request that her whole body fits in, and leaves the way she came.
+# intrude: slide in and stay until stopintrude. Left-side intrusions aim a
+# little inside the stage instead of pressing against the edge; the usual
+# collision and screen-fit rules still choose the nearest available position.
 v_intrude() {
     (( FASTFORWARD )) && return 0
     local name=${1:-} side=${2:-left}
     [[ -n $name ]] || die "intrude wants a character"
     local hint=${POS_HINT:-}
     if [[ -z $hint ]]; then
-        if [[ $side == left ]]; then hint=0.0; else hint=1.0; fi
+        if [[ $side == left ]]; then hint=0.08; else hint=1.0; fi
     fi
-    # land her at the border and leave her there: `stopintrude` is what sends
-    # her back out, so she stays put until the script says otherwise
+    # `stopintrude` sends her back out; she stays put until the script says so.
     POS_HINT=$hint v_enter "$name" "$side"
 }
 
