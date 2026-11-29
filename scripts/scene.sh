@@ -1182,6 +1182,7 @@ _wait_key() {
                         left)       BUTTON_SEL=2 ;;
                         up)         BUTTON_SEL=0 ;;
                     esac
+                    music_sfx select1
                     _button_menu
                     _repaint_frame
                     continue
@@ -1289,6 +1290,7 @@ _handle_load() {
     line=$(save_field "$slot" line) || { _repaint_frame; return 0; }
     [[ -r $scene ]] || { warn "save $slot points at a scene that is not here: $scene"; _repaint_frame; return 0; }
     save_restore_poem "$slot" || warn "could not restore poem scores from save $slot"
+    music_sfx_finish
     printf '%s' "$(_prompt_erase)"
     draw
     _scene_fade
@@ -1346,6 +1348,7 @@ _button_menu() {
                 if (( BUTTON_SEL < 2 )); then BUTTON_SEL=$(( BUTTON_SEL + 1 )); music_sfx select1; fi
                 ;;
             space|enter)
+                music_sfx select2
                 STTY_SAVED=$save
                 case $BUTTON_SEL in
                     0) _prompt_save ;;
@@ -1997,12 +2000,13 @@ v_poem() {
                         score_y=$(( score_y + POEM_Y[$word] ))
                         POEM_USED[$word]=1
                         POEM_COUNT=$(( POEM_COUNT + 1 ))
-                        music_sfx select1
+                        music_sfx select2
                         if (( POEM_COUNT == 20 )); then
                             if ! poem_write_result "$score_s" "$score_n" "$score_y"; then
                                 poem_clear_result || true
                                 warn "poem: could not save scores"
                             fi
+                            music_sfx_finish
                             _tty_restore
                             return 0
                         fi

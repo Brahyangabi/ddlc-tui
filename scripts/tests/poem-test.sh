@@ -34,7 +34,11 @@ grep -q YURI_ROUTE "$tmp/output"
 echo 'Route handoff test passed'
 
 # Exercise the actual TTY key path and compute independent expected totals from
-# the list, rather than merely asserting that some score file was written.
+# the list, rather than merely asserting that some score file was written. A
+# strict mpv stub also checks that moving and choosing use different sounds.
+mkdir -p "$tmp/bin"
+ln -s "$root/scripts/tests/stub-mpv" "$tmp/bin/mpv"
+export PATH="$tmp/bin:$PATH" STUB_MPV_LOG="$tmp/mpv.log"
 python3 - "$root" "$tmp" <<'PY'
 import os, pty, re, select, sys, time
 root, temp = sys.argv[1:]
@@ -84,7 +88,11 @@ try:
     _, status = os.waitpid(pid, 0)
     pid = 0
     assert os.waitstatus_to_exitcode(status) == 0
-    print('20-word selection test passed:', expected, winner)
+    with open(os.environ['STUB_MPV_LOG']) as f:
+        log = f.read().splitlines()
+    assert log.count('ONESHOT select1.ogg') == 20, log
+    assert log.count('ONESHOT select2.ogg') == 20, log
+    print('20-word selection and movement/choice sound tests passed:', expected, winner)
 finally:
     if pid:
         try:
