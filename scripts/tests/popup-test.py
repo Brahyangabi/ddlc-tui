@@ -11,6 +11,8 @@ name_functions = title[title.index('_name_geom() {'):title.index('# ---- paintin
 
 def render(script):
     output = subprocess.check_output(['bash', '-c', script], cwd=root).decode()
+    foregrounds = re.findall(r'\x1b\[38;2;([0-9;]+)m', output)
+    assert foregrounds and all(color == '255;255;255' for color in foregrounds), foregrounds
     cells = [[(' ', None) for _ in range(80)] for _ in range(24)]
     row = col = 0
     bg = None
