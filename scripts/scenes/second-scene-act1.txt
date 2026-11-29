@@ -138,6 +138,8 @@ sayori: I'll get the cupcakes~
 
 natsuki pose schoola
 
+unhide natsuki
+
 cast sayori natsuki yuri
 
 natsuki: Hey! I made them, I'll get them!
