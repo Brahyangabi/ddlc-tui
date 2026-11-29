@@ -1835,13 +1835,56 @@ _poem_draw() {
             -v HASKEY=1 -v KEYFLOOD=1 -v KEYR=0 -v KEYG=0 -v KEYB=0 \
             -f "$here/lib/render.awk" "$_plan" "${sticker_files[@]}" | tr -d '\036\r\n'
     fi
+    _poem_words_draw
+}
+
+# The notebook art is drawn 1:1 at 197x55, so these are positions on the
+# artwork, not percentages of an arbitrarily large terminal. Four clear rows
+# separate each word. Skip anything outside a cropped terminal.
+_poem_words_draw() {
+    local i row col word colour max_width
+    for (( i=0; i<${#POEM_WORDS[@]}; i++ )); do
+        row=$(( 12 + (i % 5) * 5 ))
+        if (( i < 5 )); then col=105; max_width=40; else col=150; max_width=45; fi
+        (( row <= ROWS && col < COLS )) || continue
+        (( max_width > COLS - col )) && max_width=$(( COLS - col ))
+        word=${POEM_WORDS[$i]:0:max_width}
+        if (( i == POEM_SELECTED )); then
+            colour=$'\e[1m\e[38;2;180;45;110m'
+        else
+            colour=$'\e[22m\e[38;2;55;45;55m'
+        fi
+        printf '\033[%d;%dH\033[0m%s%s\033[0m' "$row" "$col" "$colour" "$word"
+    done
 }
 
 v_poem() {
     local act=${1:-} name path col=2 width key now next_x right_limit direction changed
     [[ $act == act1 ]] || { warn "poem: unknown variant '$act' (available: act1)"; return 0; }
     (( FASTFORWARD )) && return 0
-    local -A POEM_FILE=() POEM_X=() POEM_WIDTH=() POEM_AIR=() POEM_DUE=()
+    local -A POEM_FILE=() POEM_X=() POEM_WIDTH=() POEM_AIR=() POEM_DUE=() seen_words=()
+    local -a POEM_WORDS=() word_pool=()
+    local POEM_SELECTED=-1 word points n j tmp
+    # Each CSV row is word,sayori,natsuki,yuri. Keep the score columns for
+    # later; for now choose ten different words without replacement.
+    if [[ -r $here/lib/poemwords.txt ]]; then
+        while IFS=, read -r word points; do
+            word=${word%$'\r'}
+            [[ -n $word && $word != \#* && -n $points ]] || continue
+            [[ -n ${seen_words[$word]:-} ]] && continue
+            seen_words[$word]=1
+            word_pool+=("$word")
+        done < "$here/lib/poemwords.txt"
+    else
+        warn "poem: missing word list $here/lib/poemwords.txt"
+    fi
+    n=${#word_pool[@]}
+    for (( j=0; j<10 && j<n; j++ )); do
+        local pick=$(( j + RANDOM % (n - j) ))
+        tmp=${word_pool[$j]}; word_pool[$j]=${word_pool[$pick]}; word_pool[$pick]=$tmp
+        POEM_WORDS+=("${word_pool[$j]}")
+    done
+    (( n >= 10 )) || warn "poem: word list has fewer than ten distinct words"
     _now; now=$NOW
     for name in sayori natsuki yuri; do
         path=$_SPRITE_DIR/poems/${name}1.ans
@@ -1875,14 +1918,39 @@ v_poem() {
     (( WAIT )) && [[ -t 1 ]] || return 0
     _tty_raw || return 0
     while :; do
+        changed=0
         if IFS= read -r -s -n1 -t 0.05 key < /dev/tty; then
             case $key in
                 q|Q) _tty_restore; exit 0 ;;
-                $'\e') read_arrow && continue; _tty_restore; exit 0 ;;
+                $'\e')
+                    if read_arrow; then
+                        local old_selection=$POEM_SELECTED candidate=$POEM_SELECTED
+                        if (( POEM_SELECTED < 0 )); then
+                            case $REPLY in
+                                up) candidate=$((${#POEM_WORDS[@]} - 1)) ;;
+                                *)  candidate=0 ;;
+                            esac
+                        else
+                            case $REPLY in
+                                up)    (( POEM_SELECTED % 5 > 0 )) && candidate=$(( POEM_SELECTED - 1 )) ;;
+                                down)  (( POEM_SELECTED % 5 < 4 )) && candidate=$(( POEM_SELECTED + 1 )) ;;
+                                left)  (( POEM_SELECTED >= 5 )) && candidate=$(( POEM_SELECTED - 5 )) ;;
+                                right) (( POEM_SELECTED < 5 )) && candidate=$(( POEM_SELECTED + 5 )) ;;
+                            esac
+                        fi
+                        if (( candidate >= 0 && candidate < ${#POEM_WORDS[@]} && candidate != old_selection )); then
+                            POEM_SELECTED=$candidate
+                            music_sfx select1
+                            changed=1
+                        fi
+                    else
+                        _tty_restore; exit 0
+                    fi
+                    ;;
+                # Enter and Space intentionally do nothing until choices exist.
             esac
         fi
         _now; now=$NOW
-        changed=0
         for name in sayori natsuki yuri; do
             [[ -n ${POEM_FILE[$name]:-} ]] || continue
             (( now >= POEM_DUE[$name] )) || continue

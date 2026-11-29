@@ -30,11 +30,11 @@ is exported at the wrong size.
 ## Poem screen
 
 `poem act1` opens the Act 1 poem screen using the current background and music.
-For now it shows the three idle stickers, which occasionally make a tiny hop
-and wander near the left edge without entering the future word area. The screen
-stays open until the player quits with q or Escape; word selection and the
-20-word ending are not implemented yet. In `--no-wait` or non-terminal capture
-mode it draws once and returns. Other act variants are reserved for later.
+It shows three wandering idle stickers and ten randomly chosen words in two
+columns. Arrow keys highlight words; Enter and Space do not choose one yet.
+The screen stays open until the player quits with q or Escape; word scoring
+and the 20-word ending are not implemented yet. In `--no-wait` or non-terminal
+capture mode it draws once and returns. Other act variants are reserved for later.
 
 ## Dialogue
 
