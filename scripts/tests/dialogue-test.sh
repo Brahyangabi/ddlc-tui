@@ -23,7 +23,8 @@ for fragment in (b'\x1b[3myou!\x1b[23m', b'\x1b[3mtwo words\x1b[23m',
     assert fragment in s, repr(fragment)
 assert b'*you!*' not in s
 assert b'\x1b[48;2;255;182;215m' in s, 'pink dialogue interior missing'
-assert b'\x1b[48;2;255;255;255m\x1b[38;2;55;22;46mMC' in s, 'white nameplate text missing'
+assert b'\x1b[38;2;255;255;255m' in s, 'white dialogue text missing'
+assert b'\x1b[48;2;255;255;255m\x1b[38;2;55;22;46mMC' in s, 'nameplate text missing'
 for fragment in ('┌', '┐', '├', '┴', '└', '┘', '│', '─'):
     assert fragment.encode() not in s, 'unexpected box border ' + fragment
 print('Inline italic, wrapping and borderless dialogue passed')
