@@ -31,8 +31,8 @@ character produces a warning and the scene continues.
 
 You should not need `scale` at all: layout measures the *ink* in each `.ans`
 (padding excluded), so every sprite appears at its real size next to the others.
-`--scale` in the argument list and `scale CHAR N` in a scene remain for art that
-is exported at the wrong size.
+`scripts/appear.sh --scale` and the scene directive `scale CHAR N` remain
+available for art that is exported at the wrong size.
 
 ## Music
 
@@ -83,7 +83,7 @@ you want when capturing frames.
 
 `scripts/title.sh` is a program, not a scene: it draws the title art, runs the
 menu, asks for the player's name and then starts `first-scene-act1.txt` with
-`--player NAME`.  `first-scene-act1.txt` is a placeholder -- replace its body and
-the title screen needs no changes.
+`--player NAME`. The first scene continues into `second-scene-act1.txt`, which
+is still in progress.
 
 Any `mc: ...` line shows the player's name in the name plate.
