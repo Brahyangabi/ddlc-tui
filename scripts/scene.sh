@@ -1843,6 +1843,10 @@ _poem_draw() {
 # separate each word. Skip anything outside a cropped terminal.
 _poem_words_draw() {
     local i row col word colour max_width
+    # Placeholder until selecting a word advances the poem counter.
+    if (( ROWS >= 5 && COLS > 136 )); then
+        printf '\033[5;130H\033[0m\033[38;2;255;255;255m1/20\033[0m'
+    fi
     for (( i=0; i<${#POEM_WORDS[@]}; i++ )); do
         row=$(( 12 + (i % 5) * 5 ))
         if (( i < 5 )); then col=73; max_width=30; else col=108; max_width=29; fi
