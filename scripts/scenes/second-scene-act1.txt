@@ -398,3 +398,53 @@ monika pose mon1: Plus, now that we have a new member, I think it will help us a
 monika: Isn't that right, <mc>?
 text Monika smiles warmly at me once again.
 mc: Hold on...there's still one problem.
+monika pose mon4: Eh? What's that?
+text Now that we're back to the original topic of me joining the club, I bluntly come forth with what's been on my mind the entire time.
+mc: I never said I would join this club!
+mc: Sayori may have convinced me to stop by, but I never made any decision.
+mc: I still have other clubs to look at, and...um...
+natsuki pose y18 monika pose mon7 yuri pose ylookhand sayori pose say7
+text I lose my train of thought.
+text All four girls stare back at me with dejected eyes.
+monika pose mon16: B-But...
+yuri pose yurisadlookawayhand: I'm sorry, I thought...
+natsuki pose hmph: Hmph.
+sayori pose say11: <mc>...
+mc: Y-You all...
+text I'm defenseless against these girls.
+text How am I supposed to make a clear-headed decision when it's like this?
+text That is, if writing poems is the price I need to pay in order to spend every day with these beautiful girls...
+mc: ...Right.
+mc: Okay, I've decided, then.
+mc: I'll join the Literature Club.
+natsuki pose schoolj monika pose mon15 yuri pose ylookhands2 sayori pose ori2
+text One by one, the girls' eyes light up.
+sayori pose ori18 jumps: Yesss! I'm so happyyy~
+text Sayori wraps her arms around me, jumping up and down.
+mc: H-Hey—
+yuri pose y1m3: You really did scare me for a moment...
+natsuki pose q322: If you really just came for the cupcakes, I would be super pissed.
+monika pose 3aa: Then that makes it official!
+monika: Welcome to the Literature Club!
+mc: Ah...thanks, I guess.
+cast monika
+monika pose ika2
+monika: Okay, everyone!
+monika: I think with that, we can officially end today's meeting on a good note.
+monika: Everyone remember tonight's assignment:
+monika: Write a poem to bring to the next meeting, so we can all share!
+text Monika looks over at me once more.
+monika pose mon1: <mc>, I look forward to seeing how you express yourself.
+monika pose 3aa jumps: Ehehe~
+mc: Y-Yeah...
+cast none
+text Can I really impress the class star Monika with my mediocre writing skills?
+text I already feel the anxiety welling up inside me.
+text Meanwhile, the girls continue to chit-chat as Yuri and Natsuki clean up their food.
+sayori pose say1
+cast sayori
+sayori: Hey, <mc>, since we're already here, do you want to walk home together?
+text That's right—Sayori and I never walk home together anymore because she always stayed after school for clubs.
+mc: Sure, might as well.
+sayori pose ori17: Yaay~
+next third-scene-act1.txt
