@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
 # Shared settings, stored separately from saves and applied in both programs.
-SET_TEXT=88 SET_MUSIC=100 SET_SOUND=100 SET_MUTE=0
+SET_TEXT=10 SET_MUSIC=100 SET_SOUND=100 SET_MUTE=0
+# The low end allows slower reading; 10% is already a brisk 10ms/character.
+_settings_text_delay() {
+    if (( SET_TEXT <= 10 )); then TYPE_MS=$(( 20 - SET_TEXT ));
+    else TYPE_MS=$(( (100 - SET_TEXT + 9) / 10 )); fi
+}
 _settings_path() { printf '%s/game/settings' "${DDLC_FS_DIR:-$DDLC_ROOT/filesystem}"; }
 _settings_load() {
-    local key value path; path=$(_settings_path)
+    local key value path version=0; path=$(_settings_path)
     if [[ -r $path ]]; then
         while IFS='=' read -r key value; do
             [[ $value =~ ^[0-9]{1,3}$ ]] || continue
             value=$((10#$value))
             case $key in
+                version) version=$value ;;
                 text) (( value <= 100 )) && SET_TEXT=$value ;;
                 music) (( value <= 100 )) && SET_MUSIC=$value ;;
                 sound) (( value <= 100 )) && SET_SOUND=$value ;;
@@ -16,13 +22,16 @@ _settings_load() {
             esac
         done < "$path"
     fi
-    TYPE_MS=${DDLC_TYPE_MS:-$(( 100 - SET_TEXT ))}
+    # The old untouched default was 88; migrate it to the new default.
+    (( version == 0 && SET_TEXT == 88 )) && SET_TEXT=10
+    _settings_text_delay
+    TYPE_MS=${DDLC_TYPE_MS:-$TYPE_MS}
 }
 _settings_save() {
     local path tmp; path=$(_settings_path)
     mkdir -p -- "${path%/*}" 2>/dev/null || return 0
     tmp=$(mktemp "${path}.XXXXXX") || return 0
-    if printf 'text=%s\nmusic=%s\nsound=%s\nmute=%s\n' "$SET_TEXT" "$SET_MUSIC" "$SET_SOUND" "$SET_MUTE" > "$tmp"; then
+    if printf 'version=1\ntext=%s\nmusic=%s\nsound=%s\nmute=%s\n' "$SET_TEXT" "$SET_MUSIC" "$SET_SOUND" "$SET_MUTE" > "$tmp"; then
         mv -f -- "$tmp" "$path" || rm -f -- "$tmp"
     else rm -f -- "$tmp"; fi
     return 0
@@ -33,7 +42,7 @@ _settings_load
 # read-only visualization. Escape/q exits, or stops adjusting a slider first.
 SET_SEL=0 SET_EDIT=0
 _settings_paint() {
-    local w=58 h=13 left top row i label value bar filled out="" line
+    local w=50 h=13 left top row i label value bar filled out="" line
     (( w > COLS - 2 )) && w=$(( COLS - 2 ))
     (( w < 22 )) && return 0
     (( h > ROWS )) && h=$ROWS
@@ -99,7 +108,7 @@ _settings_open() {
                     value=$(( ${!var} + delta )); (( value < 0 )) && value=0; (( value > 100 )) && value=100
                     if (( value != ${!var} )); then
                         printf -v "$var" '%d' "$value"
-                        (( SET_SEL == 0 )) && TYPE_MS=$(( 100 - SET_TEXT ))
+                        (( SET_SEL == 0 )) && _settings_text_delay
                         (( SET_SEL == 1 )) && _music_set_vol "$MUSIC_VOL"
                         _settings_save
                         music_sfx select1
