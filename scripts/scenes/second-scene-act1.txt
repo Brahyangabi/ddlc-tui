@@ -138,6 +138,8 @@ sayori: I'll get the cupcakes~
 
 natsuki pose schoola
 
+unhide natsuki
+
 cast sayori natsuki yuri
 
 natsuki: Hey! I made them, I'll get them!
@@ -153,3 +155,36 @@ yuri: Then, how about I make some tea as well?
 cast none
 
 text The girls have a few desks arranged to form a table.
+
+text As Sayori mentioned, it's been widened so that there is one space next to Monika and one space next to Sayori.
+text Natsuki and Yuri walk over to the corner of the room, Where Natsuki grabs a wrapped tray and Yuri opens the closet.
+text Still feeling awkward, I take a seat next to Sayori.
+text Natsuki proudly marches back to the table, tray in hand.
+
+natsuki pose nz
+cast natsuki
+natsuki: Okaaay, are you ready?
+natsuki: ...Ta-daa!
+
+sayori pose ori13
+monika pose nikaa8
+cast sayori natsuki monika
+sayori: Uwooooah!
+
+text Natsuki lifts the foil off the tray to reveal a dozen white, fluffy cupcakes decorated to look like little cats.
+text The whiskers are drawn with icing, and little pieces of chocolate were used to make ears.
+
+sayori pose ori18: So cuuuute~!
+monika pose nikaa14: I had no idea you were so good at baking, Natsuki!
+natsuki pose nd: Ehehe. Well, you know.
+natsuki: Just hurry and take one!
+
+text Sayori grabs one first, then Monika. I follow.
+sayori pose ori17: It's delicious!
+text Sayori talks with her mouth full and has already managed to get icing on her face.
+text I turn the cupcake around in my fingers, looking for the best angle to take a bite.
+
+natsuki pose schoolb
+cast natsuki
+text Natsuki is quiet.
+text I can't help but notice her sneaking glances in my direction.
