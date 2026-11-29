@@ -4,7 +4,7 @@
 #
 # One box, used by everything that needs a number and a yes/no: the save and
 # load slot pickers, and later Settings.  It is the same furniture as the name
-# prompt on the title screen -- a white panel with a field you type into --
+# prompt on the title screen -- a pink panel with a field you type into --
 # but it lives here because scene.sh needs it too, and a scene is not the title
 # screen.
 #
@@ -27,7 +27,7 @@
 #   _prompt_ask TITLE MAX DEFAULT VALIDATOR RED_MESSAGE
 #
 # VALIDATOR is a function name; it is called with the value and returns 0 when
-# the value may be taken.  A refusal paints the number red and stays put, which
+# the value may be taken.  A refusal displays a message and stays put, which
 # is how "that slot is taken" is said without a second dialog.
 #
 # The box draws itself and puts only its own panel back when it changes, so the
@@ -38,17 +38,17 @@
 _DDLC_PROMPT_SOURCED=1
 
 _ESC=${ESC:-$'\e'}
-P_BODY=$'\e[48;2;255;255;255m'
-P_TEXT=$'\e[38;2;55;22;46m'
-P_DIM=$'\e[38;2;110;50;85m'
-P_RED=$'\e[38;2;160;0;35m'
+P_BODY=$'\e[48;2;255;182;215m'
+P_TEXT=$'\e[38;2;255;255;255m'
+P_DIM=$'\e[38;2;255;255;255m'
+P_RED=$'\e[38;2;255;255;255m'
 P_REV=$'\e[7m'
 P_REVOFF=$'\e[27m'
 
 PROMPT_TITLE=""
 PROMPT_VALUE=""
 PROMPT_MAX=0
-PROMPT_BAD=0        # 1 = the number was refused; the field is drawn in red
+PROMPT_BAD=0        # 1 = the number was refused
 PROMPT_MSG=""       # why, shown on the row under the field
 PROMPT_FOCUS=0      # 0 = field, 1 = OK, 2 = Cancel
 PROMPT_VALIDATOR=""
@@ -80,7 +80,7 @@ _prompt_geom() {
     (( P_T < 1 )) && P_T=1
 }
 
-# Draw a borderless white panel; repaint its full width before the text so
+# Draw a borderless pink panel; repaint its full width before the text so
 # shortened values and validation messages do not leave stale characters.
 _prompt_paint() {
     _prompt_geom
