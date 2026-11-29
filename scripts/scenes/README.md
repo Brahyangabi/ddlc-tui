@@ -27,6 +27,13 @@ You should not need `scale` at all: layout measures the *ink* in each `.ans`
 `--scale` in the argument list and `scale CHAR N` in a scene remain for art that
 is exported at the wrong size.
 
+## Music
+
+Use `playmusic 1.02` to start a track, `stopmusic` for an abrupt cut, or
+`fadeoutmusic` to fade it out and stop over 500 milliseconds. An optional
+millisecond duration overrides the default, for example `fadeoutmusic 250`.
+The next scene command runs after the fade completes.
+
 ## Poem screen
 
 `poem act1` opens the Act 1 poem screen using the current background and music.

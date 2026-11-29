@@ -122,6 +122,7 @@ scene.sh vocabulary -- a scene file is one directive per line
                           so playmusic 1.02 plays "1.02 Ohayou Sayori!.ogg".
                           Anything already playing fades out first, then the
                           new track starts without a fade-in.  It loops.
+  fadeoutmusic [MS]       fade music out and stop (default 500 milliseconds)
   stopmusic               stop the music dead, no fade
   unhide CHAR ...         bring her back, fading in where she was.
   cast none               empty the stage (same as clear, reads better in a script)
@@ -1837,6 +1838,12 @@ v_playmusic() {
 v_stopmusic() {
     music_stop
 }
+v_fadeoutmusic() {
+    local ms=${1:-500}
+    [[ $ms =~ ^[0-9]+$ ]] || die "fadeoutmusic wants a duration in milliseconds"
+    (( FASTFORWARD )) || music_fade "$((10#$ms))"
+    music_stop
+}
 
 # The poem screen is separate from the normal character cast. Its idle stickers
 # retain their own positions so ordinary stage layout never moves them.
@@ -2715,6 +2722,7 @@ _run_line() {
         allhide)  v_allhide ;;
         scale)    v_scale $rest ;;
         playmusic)  v_playmusic $rest ;;
+        fadeoutmusic) v_fadeoutmusic $rest ;;
         stopmusic)  v_stopmusic ;;
         poem)       v_poem $rest ;;
         route)      v_route $rest ;;
