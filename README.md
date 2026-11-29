@@ -376,7 +376,7 @@ change, so this is one small write per character rather than a full repaint, and
 it does not reintroduce the flicker the box used to have.  Pressing a key
 while a line is typing finishes it and stops there; the next press advances, the
 way the game behaves. The Settings text-speed slider sets the per-character
-delay (default 12ms, fastest disables typing). `DDLC_TYPE_MS` can override the
+delay (default 10% / 10ms per character, fastest disables typing). `DDLC_TYPE_MS` can override the
 initial delay for a process; changing the slider applies the new value. The animation is skipped entirely when the
 output is piped or the terminal is not interactive, which is what keeps the
 renderer testable.

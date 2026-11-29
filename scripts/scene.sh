@@ -1677,34 +1677,33 @@ _typewriter() {
     _dlg_wrap
     DLG_NO_PLATE=$(( plate == 0 ))      # so the typing clears a stale plate
     local -a rows=("${DLG_TOP[@]}")
-    local -a upto=()
     local ri total=0 r
-    for r in "${rows[@]}"; do total=$(( total + $(_cells "$r") )); done
+    for r in "${rows[@]}"; do total=$(( total + ${#r} )); done
     (( total > 0 )) || return 0
 
     _tty_raw || return 0
     local save_stty=$STTY_SAVED
-    # Poll the keyboard between characters rather than reading in the
-    # background: a second reader on /dev/tty competes with _wait_key for the
-    # same bytes and the scene stalls on the first line.  A press only *finishes
-    # the line* -- it is deliberately not passed on to _wait_key, because in
-    # DDLC one press shows the rest of the text and the next one advances.
+    # Clear the old line once, then paint only the next character. Rebuilding
+    # every row with multiple subprocesses per character made even a tiny delay
+    # many times slower than the slider suggested.
+    DLG_OVERRIDE=("")
+    _dlg_text_rows
+    DLG_OVERRIDE=()
     TYPE_KEY=""
-    local line c n cells k
+    local line mask n k ch style delay
+    printf -v delay '%d.%03d' "$(( TYPE_MS / 1000 ))" "$(( TYPE_MS % 1000 ))"
     for (( ri = 0; ri < ${#rows[@]}; ri++ )); do
-        line=${rows[$ri]}
-        cells=$(_cells "$line")
-        for (( n = 1; n <= cells; n++ )); do
-            if IFS= read -r -s -n1 -t 0.001 k < /dev/tty; then
+        line=${rows[$ri]}; mask=${DLG_ITALIC[$ri]:-}
+        for (( n = 0; n < ${#line}; n++ )); do
+            if IFS= read -r -s -n1 -t "$delay" k < /dev/tty; then
                 TYPE_KEY=$k
                 break 2
             fi
-            c=$(_cut "$line" "$n" head)
-            DLG_OVERRIDE=("${upto[@]}" "$c")
-            _dlg_text_rows
-            sleep "$(awk -v ms="$TYPE_MS" 'BEGIN{printf "%.3f", ms/1000}')"
+            ch=${line:n:1}
+            style=$'\e[23m'
+            [[ ${mask:n:1} == 1 || $D_SLANT == 1 ]] && style=$'\e[3m'
+            printf '\033[%d;%dH%s%s%s%s' "$(( BOX_T + 1 + ri ))" "$(( BOX_L + 3 + n ))" "$BOX_BODY$BOX_TEXT" "$style" "$ch" $'\e[23m'
         done
-        upto+=("$line")
     done
     STTY_SAVED=$save_stty
     _tty_restore
