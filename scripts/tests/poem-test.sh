@@ -73,7 +73,7 @@ try:
     for count in range(1, 21):
         wait_for(rb'\x1b\[5;130H\x1b\[0m\x1b\[38;2;255;255;255m' + str(count).encode() + rb'/20')
         os.write(fd, b'\x1b[B')
-        (chosen,) = wait_for(rb'\x1b\[12;73H\x1b\[0m\x1b\[1m\x1b\[4m\x1b\[38;2;255;255;255m([^\x1b]+)')
+        (chosen,) = wait_for(rb'\x1b\[12;73H\x1b\[0m\x1b\[1m\x1b\[4m\x1b\[38;2;255;255;255m\x1b\[48;2;0;0;0m([^\x1b]+)')
         assert chosen not in used, 'a chosen word appeared again'
         used.add(chosen)
         for i, point in enumerate(scores[chosen.decode()]): expected[i] += point

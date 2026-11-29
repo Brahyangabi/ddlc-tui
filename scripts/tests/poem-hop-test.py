@@ -64,14 +64,15 @@ exec /usr/bin/awk "$@"
         drain(.8)
         os.write(fd, b'\x1b[B')
         drain(.5)
-        matches = re.findall(rb'\x1b\[12;73H\x1b\[0m\x1b\[1m\x1b\[4m\x1b\[38;2;255;255;255m([^\x1b]+)', output)
+        matches = re.findall(rb'\x1b\[12;73H\x1b\[0m\x1b\[1m\x1b\[4m\x1b\[38;2;255;255;255m\x1b\[48;2;0;0;0m([^\x1b]+)', output)
         assert matches, 'no highlighted word'
         pink = b'\x1b[38;2;255;106;193m'
         assert b'\x1b[11;71H\x1b[0m' + pink + '┌'.encode() in output, 'missing pink top outline'
         assert b'\x1b[13;71H\x1b[0m' + pink + '└'.encode() in output, 'missing pink bottom outline'
-        assert b'\x1b[12;71H\x1b[0m' + pink + '⣿'.encode() in output, 'missing solid left edge'
+        assert b'\x1b[12;71H\x1b[0m' + pink + '│'.encode() in output, 'missing left edge'
+        assert b'\x1b[12;72H\x1b[0m\x1b[48;2;0;0;0m' + b' ' * (len(matches[-1]) + 2) in output, 'notebook visible inside the outline'
         right = 73 + len(matches[-1]) + 1
-        assert (f'\x1b[12;{right}H' + '⣿').encode() in output, 'missing solid right edge'
+        assert (f'\x1b[12;{right}H' + '│').encode() in output, 'missing right edge'
         winner = ('sayori', 'natsuki', 'yuri')[scores[matches[-1].decode()].index(3)]
         before = log.read_text().split('FRAME\n')[-1]
         start = re.search(r'^sp \d+ ' + winner + r' (\d+) (\d+)', before, re.M)
