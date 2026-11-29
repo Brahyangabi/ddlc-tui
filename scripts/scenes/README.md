@@ -32,7 +32,9 @@ is exported at the wrong size.
 `poem act1` opens the Act 1 poem screen using the current background and music.
 It shows three wandering idle stickers and ten randomly chosen words in two
 columns. Arrow keys highlight a word; Enter or Space chooses it, adds its three
-scores and presents new words. After 20 choices the scene continues. q or Escape
+scores and presents new words. The girl who gets three points hops using her
+reaction sticker; her idle movement can still happen during that hop. After 20
+choices the scene continues once the reaction lands. q or Escape
 quits without recording an unfinished poem. In `--no-wait` or non-terminal
 capture mode it draws once and returns without recording a result. Other act
 variants are reserved for later.
