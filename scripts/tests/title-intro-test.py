@@ -3,6 +3,7 @@
 import os
 import pathlib
 import pty
+import re
 import select
 import signal
 import tempfile
@@ -47,6 +48,7 @@ with tempfile.TemporaryDirectory() as tmp:
                             if letter == b'TTTTTT' and not missing:
                                 assert log.exists() and 'PLAYING 1.01' in log.read_text(), 'theme did not start before intro'
             assert b'New Game' in data, bytes(data[-1000:])
+            assert re.search(rb'\x1b\[\d+;9H(?:\x1b\[[0-9;]*m)+New Game', data), 'menu is not at column 9'
             if missing:
                 assert b'missing intro art:' in data and b'ZZZZZZ' in data
             else:
