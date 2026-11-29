@@ -39,6 +39,7 @@ if typeset -f _music_warn >/dev/null; then _music_warn() { _scene_no_music "$1";
 . "$here/lib/saves.sh"
 . "$here/lib/prompt.sh"
 . "$here/lib/settings.sh"
+. "$here/lib/scene-popup.sh"
 
 ESC=$'\e'
 die()  { printf 'scene.sh: %s\n' "$1" >&2; exit "${2:-1}"; }
@@ -125,6 +126,9 @@ scene.sh vocabulary -- a scene file is one directive per line
                           new track starts without a fade-in.  It loops.
   fadeoutmusic [MS]       fade music out and stop (default 500 milliseconds)
   continuemusic           keep the current track playing across the next scene
+  popup title: TEXT<color> popup title; consecutive popup lines form one modal
+  popup body: TEXT<color>  popup body text (title and body are optional)
+  popup buttons: OK=close<white>  close with Space/Enter
   stopmusic               stop the music dead, no fade
   unhide CHAR ...         bring her back, fading in where she was.
   cast none               empty the stage (same as clear, reads better in a script)
@@ -2745,6 +2749,11 @@ _run_line() {
     line=${line#"${line%%[![:space:]]*}"}
     line=${line%"${line##*[![:space:]]}"}
     [[ -n $line ]] || return 0
+    local _popup_re='^popup[[:space:]]+(title|body|buttons?):[[:space:]]*(.*)$'
+    if [[ $line =~ $_popup_re ]]; then
+        _scene_popup_add "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+        return 0
+    fi
     # "Girl 1<yuri> pose yuri2: ...", and "Girl 1<yuri>: ..." -- a display name
     # with the character it stands for in angle brackets.  This is the same
     # thing as a separate `alias Girl 1 yuri` line, written where it is needed,
@@ -2898,6 +2907,10 @@ ln=0
 _rs_reset
 while IFS= read -r line || [[ -n $line ]]; do
     ln=$((ln + 1))
+    # Consecutive popup lines form one modal. Flush before changing replay
+    # state or executing the next directive, including for a blank line.
+    _popup_line=${line#"${line%%[![:space:]]*}"}
+    [[ $_popup_line =~ ^popup[[:space:]]+(title|body|buttons?): ]] || _scene_popup_flush
     # A load starts the file at a line: everything above it is still *run*, with
     # waits off and the screen held still, because the state at the saved line
     # is the accumulation of every directive before it.  Skipping them would
@@ -2929,6 +2942,7 @@ while IFS= read -r line || [[ -n $line ]]; do
     _run_line "$line"
     (( ROUTE_HANDOFF )) && break
 done < "$SCENE"
+_scene_popup_flush
 
 # ---- hand over to the next scene ------------------------------------------
 # `next FILE` at the end of a scene is where it continues.  Blink out through
