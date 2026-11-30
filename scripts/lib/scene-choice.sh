@@ -29,9 +29,17 @@ _choice_paint() {
     # draw() builds the dialogue in a subshell, so compute the same geometry
     # here instead of relying on its local assignments.
     _box_geom 0
-    local count=${#CHOICE_LABELS[@]} width=$((BOX_W - 4)) area=$((BOX_T - 1))
+    local count=${#CHOICE_LABELS[@]} width=0 max_width=$((BOX_W - 4)) area=$((BOX_T - 1))
     local gap=1 shown start=0 height top left i idx label n pad extra color bg out=""
-    (( count && width >= 3 && area >= 1 )) || return 0
+    (( count && max_width >= 5 && area >= 1 )) || return 0
+    # All options share the longest label's width plus two spaces on each
+    # side, rather than stretching almost the full width of the text box.
+    for label in "${CHOICE_LABELS[@]}"; do
+        n=$(_cells "$label")
+        (( n > width )) && width=$n
+    done
+    width=$((width + 4))
+    (( width > max_width )) && width=$max_width
     (( area < count * 2 - 1 )) && gap=0
     shown=$(( (area + gap) / (1 + gap) ))
     (( shown > count )) && shown=$count
@@ -40,7 +48,7 @@ _choice_paint() {
     height=$(( shown + (shown-1)*gap ))
     top=$(( (area-height)/2+1 )); left=$(( BOX_L + (BOX_W-width)/2 ))
     for ((i=0; i<shown; i++)); do
-        idx=$((start+i)); label=$(_cut "${CHOICE_LABELS[idx]}" "$width" head)
+        idx=$((start+i)); label=$(_cut "${CHOICE_LABELS[idx]}" "$((width-4))" head)
         n=$(_cells "$label"); pad=$(( (width-n)/2 )); extra=$((width-n-pad))
         bg=$'\e[48;2;255;182;215m'; color=$'\e[38;2;0;0;0m'
         if (( CHOICE_FOCUS == idx )); then
