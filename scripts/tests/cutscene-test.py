@@ -18,7 +18,11 @@ source = source.replace(needle, '''
 draw() {
     printf '%s|%s|%s|%s|%s|%s\\n' "${ln:-0}" "$CUTSCENE_NAME" "$CUTSCENE_FRAME" "$BG_LAYER_SET" "${A_VAR[natsuki]:-}" "$BG" >> "$TRACE_CUTSCENE"
     if [[ ${CUTSCENE_NAME:-} == sample && ${BG_LAYER_SET:-0} == 1 ]]; then
-        printf '%s' "$BG_LAYER" > "${TRACE_CUTSCENE}_layer_${level}"
+        if [[ $ln == 2 ]]; then printf '%s' "$BG_LAYER" > "${TRACE_CUTSCENE}_layer_${level}"; fi
+        if [[ $ln == 4 || $ln == 6 ]]; then
+            printf '%s|%s\\n' "$ln" "$level" >> "${TRACE_CUTSCENE}_blend"
+            printf '%s' "$BG_LAYER" > "${TRACE_CUTSCENE}_blend_${ln}_${level}"
+        fi
     fi
 ''')
 with tempfile.TemporaryDirectory() as folder:
@@ -72,7 +76,21 @@ with tempfile.TemporaryDirectory() as folder:
             assert actual == expected, (level, actual, expected)
         for line, frame in [('4', '2'), ('6', '3')]:
             draws = [x for x in frames if x[0] == line]
-            assert len(draws) == 1 and draws[0][2:4] == [frame, '0'], draws
+            assert any(x[3] == '1' for x in draws), draws
+            assert draws[-1][2:4] == [frame, '0'], draws
+        blends = [entry.split('|') for entry in Path(str(trace) + '_blend').read_text().splitlines()]
+        for line in ('4', '6'):
+            values = [float(v) for ln, v in blends if ln == line]
+            assert values and all(0 < v < 1 for v in values), blends
+        # Verify a 50/50 frame really mixes both images' colors, rather than
+        # fading one to black or merely swapping glyphs.
+        plan = tmp / 'empty-plan'; plan.write_text('')
+        mixed = subprocess.check_output(['awk', '-v', f'PLAN={plan}', '-v', 'TCOLS=60', '-v', 'TROWS=20',
+                                        '-v', 'CUTSCENE_BLEND=0.5', '-f', str(scripts / 'lib/render.awk'),
+                                        str(plan), str(art / 'cutscenes/sample/1.ans'),
+                                        str(art / 'cutscenes/sample/2.ans')], env=dict(env, LC_ALL='C'))
+        assert b'\x1b[38;2;115;110;40m' in mixed, mixed
+        assert b'\x1b[48;2;5;100;150m' in mixed, mixed
         assert not [x for x in frames if x[0] == '8'], 'missing frame must not repaint or advance'
         # Replaying from a save reconstructs frame 2 and advances to 3 exactly
         # once without a fade; missing frames and progress after bg are safe.
@@ -89,6 +107,6 @@ with tempfile.TemporaryDirectory() as folder:
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=30)
         assert b'missing frame missing/1.ans' in run.stderr and b'invalid name' in run.stderr, run.stderr
         assert b'Still running.' in run.stdout
-        print('Cutscene fade, instant progress, dialogue, missing frames and replay passed')
+        print('Cutscene fade, blended progress, dialogue, missing frames and replay passed')
     finally:
         program.unlink(missing_ok=True)

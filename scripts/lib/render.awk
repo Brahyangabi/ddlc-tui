@@ -248,8 +248,53 @@ function mixid(a, b, t,   r, g, bl) {
     return colour(r, g, bl, "f")
 }
 
+# Blend the two cutscene cells over black, independently for foreground and
+# background. Missing cells fade to/from black; an unspecified foreground in a
+# present cell uses the terminal's usual white, while its background is black.
+function xcomponent(id, channel, present, foreground) {
+    if (!present) return 0
+    if (!id) return foreground ? 255 : 0
+    if (channel == 1) return PR[id]
+    if (channel == 2) return PG[id]
+    return PB[id]
+}
+function xcolor(a, b, old_present, new_present, foreground, t,   r,g,bl) {
+    r = int(xcomponent(a,1,old_present,foreground) * (1-t) + xcomponent(b,1,new_present,foreground) * t + 0.5)
+    g = int(xcomponent(a,2,old_present,foreground) * (1-t) + xcomponent(b,2,new_present,foreground) * t + 0.5)
+    bl = int(xcomponent(a,3,old_present,foreground) * (1-t) + xcomponent(b,3,new_present,foreground) * t + 0.5)
+    return colour(r,g,bl,foreground ? "f" : "b")
+}
+
 END {
     RSCH = sprintf("%c", 30)
+    if (CUTSCENE_BLEND) {
+        # A terminal cell can show only one glyph: keep the old glyph in the
+        # first half and the new one in the second, blending their colors for
+        # the entire transition. Cells present in just one image fade to black.
+        t = CUTSCENE_BLEND + 0
+        h = H[1] > H[2] ? H[1] : H[2]
+        w = W[1] > W[2] ? W[1] : W[2]
+        for (y=1; y<=h && (TROWS<=0 || y<=TROWS); y++) {
+            out = at(y,1); cf = cb = -1
+            wx = w
+            if (TCOLS > 0 && wx >= TCOLS) wx = TCOLS-1
+            if (y == TROWS && TCOLS > 0 && wx > TCOLS-2) wx = TCOLS-2
+            for (x=1; x<=wx; x++) {
+                op = ((y,x,1) in GL); np = ((y,x,2) in GL)
+                if (!op && !np) { out = out ESC "[0m "; cf = cb = -1; continue }
+                g = (t < 0.5 && op) || !np ? GL[y,x,1] : GL[y,x,2]
+                fq = xcolor(GF[y,x,1], GF[y,x,2], op, np, 1, t)
+                bq = xcolor(GB[y,x,1], GB[y,x,2], op, np, 0, t)
+                if (fq != cf) { out = out sagr("f",fq,1); cf=fq }
+                if (bq != cb) { out = out sagr("b",bq,1); cb=bq }
+                out = out (g == "" ? " " : g)
+            }
+            printf "%s\n", out ESC "[0m"
+        }
+        printf "%s\n", RSCH
+        fflush()
+        exit
+    }
     for (L = 1; L <= NL; L++) {
         f = LFILE[L]
         if (W[f] == 0 || H[f] == 0) continue
