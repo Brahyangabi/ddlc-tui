@@ -1,0 +1,7 @@
+bg clubroom
+playmusic 1.04
+choice text: Who should I show my poem to first?
+choice Sayori=sayori-poem1-natsukiver.txt
+choice Natsuki=natsuki-poem1-natsukiver.txt
+choice Yuri=yuri-poem1-natsukiver.txt
+choice Monika=monika-poem1-natsukiver.txt

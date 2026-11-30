@@ -126,3 +126,147 @@ text Still, of all the hobbies to pick up from a manga, that's definitely one of
 text Not to mention she's really good at it, so who am I to judge?
 cutscene natsukifirstact1
 text ...
+text We read on for a few more minutes.
+text I've finished a couple chapters at this point.
+mc: ...
+mc: ...Are you sure this isn't boring for you?
+natsuki: It's not!
+mc: Even though you're just watching me read?
+natsuki: Well...!
+natsuki: I'm...fine with that.
+mc: If you say so...
+mc: ...I guess it's fun sharing something you like with someone else.
+mc: I always get excited when I convince any of my friends to pick up a series I enjoy.
+mc: You know what I mean?
+natsuki: ...?
+mc: Hm?
+mc: You don't?
+cutscene progress
+natsuki: Um...
+natsuki: That's not...
+natsuki: Well, I wouldn't really know.
+mc: ...What do you mean?
+mc: Don't you share your manga with your friends?
+cutscene progress
+natsuki: Could you not rub it in?
+natsuki: Jeez...
+mc: Ah... Sorry...
+natsuki: Hmph.
+natsuki: Like I could ever get my friends to read this...
+natsuki: They just think manga is for kids.
+natsuki: I can't even bring it up without them being all like...
+natsuki: 'Eh? You still haven't grown out of that yet?'
+natsuki: Makes me want to punch them in the face...
+mc: Urgh, I know those kinds of people...
+mc: Honestly, it takes a lot of effort to find friends who don't judge, much less friends who are also into it...
+mc: I'm already kind of a loser, so I guess I gravitated toward the other losers over time.
+mc: But it's probably harder for someone like you...
+cutscene progress
+natsuki: Hm.
+natsuki: Yeah, that's pretty accurate.
+slanted ...wait, which part??
+natsuki: I mean, I feel like I can't even keep it in my own room...
+natsuki: I don't even know what my dad would do if he found this.
+natsuki: At least it's safe here in the clubroom.
+cutscene progress
+natsuki: 'Cept Monika was kind of a jerk about it...
+natsuki: Ugh! I just can't win, can I?
+mc: Well, it paid off in the end, didn't it?
+mc: I mean, here I am, reading it.
+natsuki: Well, it's not like that solves any of my problems.
+mc: Maybe...
+mc: But at least you're enjoying yourself, right?
+cutscene progress
+natsuki: —
+natsuki: ...
+natsuki: ...So?
+mc: Ahaha.
+cutscene progress
+natsuki: Jeez, that's enough!
+natsuki: Are you gonna keep reading, or what?
+mc: Yeah, yeah...
+text I flip the page.
+text Suddenly, Natsuki starts laughing.
+cutscene progress
+natsuki: Ahahaha!
+natsuki: I totally forgot that happens!
+text Natsuki puts her fingers on one of the panels.
+natsuki: Minori is my favorite character.
+natsuki: You always feel a little bad for her, since she's so unlucky.
+natsuki: But it gets especially bad when—
+cutscene progress
+natsuki: Uu...
+natsuki: I shouldn't be talking about that yet!
+natsuki: Just finish this chapter!
+cutscene end
+hide natsuki monika
+monika pose ika2 natsuki pose 3w22
+cast monika natsuki
+text Natsuki's voice sparkles with excitement.
+text It's a stark contrast to her usual bossy tone.
+text But if she's not used to sharing her favorite manga with her friends, I can understand why.
+text It's hard to express in words the feeling you get when connecting with someone like that.
+text And being able to provide that to Natsuki, for whom it's a rare experience...
+text The thought makes me smile a little to myself.
+unhide monika
+monika: Okay, everyone!
+mc: Eh?
+monika: Are you all ready with today's poems?
+mc: ...
+unhide natsuki
+natsuki: Oh, come on!
+natsuki: Could your timing be any worse?
+monika pose 3aa: Sorry~!
+monika: I just need to make sure we have enough time.
+monika: Though you do look pretty cozy over there. Ahaha!
+natsuki pose 3o22: Eh...?
+natsuki pose schoolo: A-Ah!
+text Natsuki suddenly notices how close she's gotten to me.
+text She hastily slides herself a good twelve inches away from me.
+cast natsuki
+natsuki pose schoolr
+mc: Alright...
+mc: Guess I'll stop here for now.
+text I close the book and hand it towards Natsuki.
+natsuki pose n2m22: You're just giving it back?
+natsuki: Don't you want to know what happens?
+mc: Ah... Yeah, but...
+mc: Monika just said—
+natsuki pose n2s22: Don't be dumb.
+natsuki: Just take it home with you.
+mc: Eh?
+mc: ...Is that really alright?
+text I say that mostly because I really didn't plan on using my spare time to read this...
+natsuki pose y19: Well, of course.
+natsuki: It would take forever to finish if you didn't take it home.
+natsuki: Just finish that one before tomorrow, so we can start the next one.
+natsuki pose y18: And if it gets bent, I'll kill you.
+mc: By tomorrow...?
+cast none
+text I only got partway through the volume so far.
+text I might fall behind on some shows if I try to get through this...
+text But I suppose that's a necessary sacrifice in exchange for seeing Natsuki's enthusiastic face.
+text Or am I more scared of what will happen if I *don't* finish it...?
+mc: Alright, then!
+text I stand up.
+text I return to where I put my stuff and carefully slip the book into my bag.
+hide monika sayori
+monika pose mon1 sayori pose ori17
+cast monika sayori
+unhide monika
+monika: By the way, did you remember to write a poem last night?
+mc: Y-Yeah...
+text My relaxation ends.
+text I can't believe I agreed to do something so embarassing.
+text I couldn't really find much inspiration, since I've never really done this before.
+monika: Well, now that everyone's ready, why don't you find someone to share with?
+unhide sayori
+sayori: I can't wait~!
+cast none
+text Sayori and Monika enthusiastically pull out their poems.
+text Sayori's is on a wrinkled sheet of loose leaf torn from a spiral notebook.
+text On the other hand, Monika wrote hers in a composition notebook.
+text I can already see Monika's pristine handwriting from where I sit.
+text Natsuki and Yuri reluctantly comply as well, reaching into their bags.
+text I do the same, myself.
+next poem-sharing1-natsukiver.txt

@@ -40,6 +40,7 @@ if typeset -f _music_warn >/dev/null; then _music_warn() { _scene_no_music "$1";
 . "$here/lib/prompt.sh"
 . "$here/lib/settings.sh"
 . "$here/lib/scene-popup.sh"
+. "$here/lib/scene-choice.sh"
 
 ESC=$'\e'
 die()  { printf 'scene.sh: %s\n' "$1" >&2; exit "${2:-1}"; }
@@ -132,6 +133,8 @@ scene.sh vocabulary -- a scene file is one directive per line
   popup title: TEXT<color> popup title; consecutive popup lines form one modal
   popup body: TEXT<color>  popup body text (title and body are optional)
   popup buttons: OK=close<white>  close with Space/Enter
+  choice text: QUESTION   text shown in the dialogue box
+  choice LABEL=FILE       adjacent choice lines form one selectable group
   stopmusic               stop the music dead, no fade
   unhide CHAR ...         bring her back, fading in where she was.
   cast none               empty the stage (same as clear, reads better in a script)
@@ -460,6 +463,7 @@ draw() {
     # The strip comes last: it sits on the box's own bottom text row, and the box
     # repaints every row of itself, so anything drawn before it is wiped.
     frame+=$(_buttons_frame)
+    frame+=$(_choice_paint)
     printf '%s\033[0m' "$frame"
 }
 
@@ -1575,7 +1579,8 @@ _handle_load() {
 # away with it.
 BUTTON_SEL=0        # 0 Save, 1 Load, 2 Settings
 _button_menu() {
-    local k k2 k3 out
+    local k k2 k3 out choice_mode=${1:-0}
+    BUTTON_MENU_RESULT=text
     _button_geom
     (( BUTTON_ROW )) || return 0
     local save=$STTY_SAVED
@@ -1602,6 +1607,7 @@ _button_menu() {
             # see what is there) look like the buttons refusing to work.
             escape) break ;;
             up)
+                if (( choice_mode )); then BUTTON_MENU_RESULT=choices; music_sfx select1; break; fi
                 if (( BUTTON_SEL != 0 )); then music_sfx select1; fi
                 BUTTON_SEL=0
                 ;;
@@ -2886,6 +2892,10 @@ _run_line() {
     line=${line#"${line%%[![:space:]]*}"}
     line=${line%"${line##*[![:space:]]}"}
     [[ -n $line ]] || return 0
+    if [[ $line =~ ^choice[[:space:]]+(.+)$ ]]; then
+        _choice_add "${BASH_REMATCH[1]}"
+        return 0
+    fi
     local _popup_re='^popup[[:space:]]+(title|body|buttons?):[[:space:]]*(.*)$'
     if [[ $line =~ $_popup_re ]]; then
         _scene_popup_add "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
@@ -3059,6 +3069,8 @@ while IFS= read -r line || [[ -n $line ]]; do
     # state or executing the next directive, including for a blank line.
     _popup_line=${line#"${line%%[![:space:]]*}"}
     [[ $_popup_line =~ ^popup[[:space:]]+(title|body|buttons?): ]] || _scene_popup_flush
+    [[ $_popup_line =~ ^choice[[:space:]]+ ]] || _choice_flush
+    (( ROUTE_HANDOFF || CHOICE_HALT )) && break
     # A load starts the file at a line: everything above it is still *run*, with
     # waits off and the screen held still, because the state at the saved line
     # is the accumulation of every directive before it.  Skipping them would
@@ -3091,6 +3103,7 @@ while IFS= read -r line || [[ -n $line ]]; do
     (( ROUTE_HANDOFF )) && break
 done < "$SCENE"
 _scene_popup_flush
+_choice_flush
 
 # ---- hand over to the next scene ------------------------------------------
 # `next FILE` at the end of a scene is where it continues.  Blink out through
