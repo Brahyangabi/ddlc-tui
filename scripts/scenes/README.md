@@ -44,8 +44,8 @@ Put numbered frames in `cutscenes/NAME/1.ans`, `2.ans`, and so on:
     natsuki: Dialogue continues over the new frame.
 
 Starting a cutscene clears the cast like `cast none` and fades in frame 1.
-`cutscene progress` switches to the next frame immediately, without a fade.
-Dialogue and staging work normally on top. A `bg` or `clear` ends the cutscene;
+`cutscene progress` crossfades the current and next frame over about half a
+second. Dialogue and staging work normally on top. A `bg` or `clear` ends the cutscene;
 missing frames warn and leave the current image in place. Saves replay the
 frame changes to reconstruct the current image.
 

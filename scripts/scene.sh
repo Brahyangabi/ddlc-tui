@@ -94,7 +94,7 @@ scene.sh vocabulary -- a scene file is one directive per line
 
   bg NAME                 background, or `bg none`
   cutscene NAME           clear the cast and fade in cutscenes/NAME/1.ans
-  cutscene progress       immediately display the next numbered frame
+  cutscene progress       crossfade to the next frame over half a second
   cast CHAR ...           who is on screen, left to right.  Positions follow
                           the count, the way DDLC does it:
                             1 -> centre   2 -> left, right
@@ -758,13 +758,35 @@ v_bg() {
 # A cutscene is a numbered full-stage image sequence; text and character
 # directives continue to use the ordinary stage and dialogue renderer.
 v_cutscene() {
-    local arg=${1:-} file next level plan layer
+    local arg=${1:-} file next level plan layer start elapsed blend_ms=500
     [[ -n $arg ]] || { warn 'cutscene: expected a name or progress'; return 0; }
     if [[ $arg == progress ]]; then
         [[ -n $CUTSCENE_NAME ]] || { warn 'cutscene progress: no active cutscene'; return 0; }
         next=$((CUTSCENE_FRAME + 1))
         file=$DDLC_ROOT/cutscenes/$CUTSCENE_NAME/$next.ans
         [[ -r $file ]] || { warn "cutscene: missing frame $CUTSCENE_NAME/$next.ans -- keeping the current frame"; return 0; }
+        # Blend both images in the same cells (rather than fading through
+        # black). Timing is wall-clock based so slow renders do not multiply
+        # the duration. Replay and noninteractive captures land immediately.
+        if (( WAIT && ! FASTFORWARD )) && [[ -t 1 ]]; then
+            plan=${_plan}.cutsceneplan
+            : > "$plan"
+            start=$(now_ms)
+            while :; do
+                elapsed=$(( $(now_ms) - start ))
+                (( elapsed >= blend_ms )) && break
+                local thousandths=$(( elapsed * 1000 / blend_ms ))
+                (( thousandths < 250 )) && thousandths=250
+                printf -v level '0.%03d' "$thousandths"
+                layer=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
+                    -v CUTSCENE_BLEND="$level" -f "$here/lib/render.awk" "$plan" "$BG" "$file" | tr -d "\036\r\n")
+                BG_LAYER=$layer BG_LAYER_SET=1
+                draw
+                sleep 0.04
+            done
+            BG_LAYER="" BG_LAYER_SET=0
+            rm -f "$plan"
+        fi
         CUTSCENE_FRAME=$next
         BG=$file
         draw
