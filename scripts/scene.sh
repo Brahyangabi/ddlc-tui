@@ -2457,11 +2457,10 @@ v_allhide() { clear_cast; }
 # A drawn rectangle, not a sprite: the nameplate is white and the dialogue
 # body is pink. Both are filled through their edges, with no outline.
 #
-# The name plate sits *above* the box, butted onto its top-left corner, and the
-# box keeps ~10 columns of background either side and only a couple of rows
-# underneath -- it sits low, the way DDLC's does.
-DIALOG_H=8        # body rows, not counting the two rules
-DIALOG_MARGIN=10  # background columns kept clear either side
+# The name plate sits *above* the centered box, which keeps the background
+# visible on both sides and sits low above the bottom of the screen.
+DIALOG_H=7        # inside rows; the panel adds a top and bottom row
+DIALOG_WIDTH_PERCENT=65
 DIALOG_BOTTOM=1   # background rows kept clear underneath: right on the floor
 BOX_BODY=$'\e[48;2;255;182;215m'
 BOX_TEXT=$'\e[38;2;255;255;255m'
@@ -2506,21 +2505,19 @@ _cut() {
 #   PLATE_W                   plate inner width, clamped to what fits
 #   PLATE_T NAME_T            the plate's rule, and the name's row
 _box_geom() {
-    local pw=${1:-0} room
-    BODY_L=$DIALOG_MARGIN
-    BODY_R=$(( COLS - DIALOG_MARGIN ))
-    # Too narrow for the margins: use the full width, keeping the existing
-    # one-cell edge padding even though the panel no longer has a border.
-    # The last two columns are never written: a cell in the final column leaves
-    # the cursor "pending", and the next cursor move turns that into a wrap and
-    # scrolls the whole screen.
-    (( BODY_R - BODY_L + 1 >= 20 )) || { BODY_L=2; BODY_R=$(( COLS - 2 )); }
-    (( BODY_R > COLS - 2 )) && BODY_R=$(( COLS - 2 ))
-    BOX_L=$(( BODY_L - 1 ))
-    (( BOX_L < 1 )) && BOX_L=1
-    BODY_L=$(( BOX_L + 1 ))
-    BOX_R=$(( BODY_R + 1 ))
+    local pw=${1:-0} room width
+    # Keep the strip of three buttons usable on narrow terminals, while making
+    # the panel proportionally narrower on normal and large screens. Never
+    # write the last terminal column, which can trigger an unwanted wrap.
+    width=$(( COLS * DIALOG_WIDTH_PERCENT / 100 ))
+    (( width < 23 )) && width=23
+    (( width > COLS - 1 )) && width=$(( COLS - 1 ))
+    BOX_L=$(( (COLS - width) / 2 + 1 ))
+    BOX_R=$(( BOX_L + width - 1 ))
+    (( BOX_R >= COLS )) && { BOX_R=$(( COLS - 1 )); BOX_L=$(( BOX_R - width + 1 )); }
     BOX_W=$(( BOX_R - BOX_L + 1 ))
+    BODY_L=$(( BOX_L + 1 ))
+    BODY_R=$(( BOX_R - 1 ))
     BODY_W=$(( BODY_R - BODY_L + 1 ))
 
     # The plate costs two rows above the frame (its rule, then the name).  Its

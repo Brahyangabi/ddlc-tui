@@ -20,8 +20,8 @@ with tempfile.TemporaryDirectory() as tmp:
                   '--cols', '80', '--rows', '24', str(scene)], env)
     try:
         data = bytearray()
-        first = b'\x1b[15;12H\x1b[48;2;255;182;215m'
-        last = b'\x1b[15;51H\x1b[48;2;255;182;215m'
+        first = b'\x1b[16;18H\x1b[48;2;255;182;215m'
+        last = b'\x1b[16;57H\x1b[48;2;255;182;215m'
         start = None
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline and last not in data:
