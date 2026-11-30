@@ -151,12 +151,18 @@ _music_norm() {
 # Fill MUSIC_PATH for a track number.  This is why the scenes do not name files:
 # the number is stable, the title is not, and the extension could change.
 music_resolve() {
-    local want f base
-    want=$(_music_norm "${1:-}")
+    local want f base directory=$MUSIC_DIR track=${1:-} marker=${2:-} variant=${3:-}
+    # Saved/handoff identifiers are one string; scene directives use arguments.
+    if [[ $track == *' '* && -z $marker ]]; then read -r track marker variant <<< "$track"; fi
+    want=$(_music_norm "$track")
     MUSIC_PATH=""
     [[ -n $want ]] || return 1
-    [[ -d $MUSIC_DIR ]] || return 1
-    for f in "$MUSIC_DIR"/*.ogg "$MUSIC_DIR"/*.OGG "$MUSIC_DIR"/*.mp3; do
+    if [[ -n $marker || -n $variant ]]; then
+        [[ $marker == variant && $variant =~ ^[a-zA-Z0-9_-]+$ ]] || return 1
+        directory=$MUSIC_DIR/variants/$variant
+    fi
+    [[ -d $directory ]] || return 1
+    for f in "$directory"/*.ogg "$directory"/*.OGG "$directory"/*.mp3; do
         [[ -f $f ]] || continue
         base=${f##*/}
         base=${base%.*}
@@ -212,14 +218,16 @@ _music_now() {
 # already playing it fades out first, then this one begins -- a crossfade would
 # have the two fighting each other, and DDLC does not do that either.
 music_play() {
-    local track=${1:-}
+    local track=${1:-} marker=${2:-} variant=${3:-}
+    if [[ $track == *' '* && -z $marker ]]; then read -r track marker variant <<< "$track"; fi
     [[ -n $track ]] || return 0
-    music_start || return 0
-    if ! music_resolve "$track"; then
-        _music_warn "no track numbered '$track' in ${MUSIC_DIR}"
+    if ! music_resolve "$track" "$marker" "$variant"; then
+        _music_warn "no track '$track${marker:+ $marker $variant}' in ${MUSIC_DIR}"
         return 1
     fi
+    music_start || return 0
     local want=$(_music_norm "$track")
+    [[ -n $marker ]] && want+=" variant $variant"
     # asking for the track that is already playing is not a track change
     if [[ $want == "$MUSIC_NOW" && $MUSIC_VOL -gt 0 ]]; then
         return 0

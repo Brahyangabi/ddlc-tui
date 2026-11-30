@@ -82,9 +82,29 @@ warns without crashing. Saving at the menu returns to the complete choice
 menu; saving within a selected sequence resumes that command and replays earlier
 commands to restore the stage. Noninteractive capture shows the menu without selecting anything.
 
+## Reading poems
+
+Use `readpoem sayoripoem1.txt` to show `scripts/lib/poems/sayoripoem1.txt`.
+The first line chooses the music, using the ordinary music syntax; everything
+following it is the poem (including blank lines between stanzas):
+
+    playmusic 1.04 variant sayori
+
+    Dear Sunshine
+
+    The way you glow through my blinds in the morning
+
+The reader plays `sfx/pageflip.ogg`, fades the dialogue out and shows the poem
+in black on a white page. Space or Enter finishes reading; Up/Down scrolls when
+the page is too short. The poem music fades out and the previous track is
+restored afterwards (or silence, if no music was playing). The previous track
+restarts when restored. Missing poems or music warn without stopping the scene.
+
 ## Music
 
-Use `playmusic 1.02` to start a track, `stopmusic` for an abrupt cut, or
+Use `playmusic 1.04 variant sayori` to use the track in
+`music/variants/sayori/`; variant names are also preserved in saves and scene
+handoffs. Use `playmusic 1.02` to start a track, `stopmusic` for an abrupt cut, or
 `fadeoutmusic` to fade it out and stop over 500 milliseconds. An optional
 millisecond duration overrides the default, for example `fadeoutmusic 250`.
 The next scene command runs after the fade completes.

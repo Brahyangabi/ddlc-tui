@@ -41,6 +41,7 @@ if typeset -f _music_warn >/dev/null; then _music_warn() { _scene_no_music "$1";
 . "$here/lib/settings.sh"
 . "$here/lib/scene-popup.sh"
 . "$here/lib/scene-choice.sh"
+. "$here/lib/readpoem.sh"
 
 ESC=$'\e'
 die()  { printf 'scene.sh: %s\n' "$1" >&2; exit "${2:-1}"; }
@@ -123,11 +124,13 @@ scene.sh vocabulary -- a scene file is one directive per line
   text TEXT               narration -- also waits
   pause MS                wait
   poem act1               choose 20 words and save their Act 1 poem scores
+  readpoem FILE           show a poem from scripts/lib/poems (Space/Enter closes)
   route CHAR FILE         jump to FILE if CHAR won the most recent poem
   playmusic NN            start a track: NN is the number in the music folder,
                           so playmusic 1.02 plays "1.02 Ohayou Sayori!.ogg".
                           Anything already playing fades out first, then the
                           new track starts without a fade-in.  It loops.
+                          Add `variant NAME` for music/variants/NAME/.
   fadeoutmusic [MS]       fade music out and stop (default 500 milliseconds)
   continuemusic           keep the current track playing across the next scene
   popup title: TEXT<color> popup title; consecutive popup lines form one modal
@@ -2054,7 +2057,7 @@ v_route() {
 v_playmusic() {
     local track=${1:-}
     [[ -n $track ]] || die "playmusic wants a track number, like 1.02"
-    music_play "$track" || die "playmusic: cannot play '$track'"
+    music_play "$@" || die "playmusic: cannot play '$*'"
 }
 # Opt in for this scene's next handoff only; the next scene decides for itself.
 CONTINUE_MUSIC=0 MUSIC_TRANSFER=0
@@ -2811,7 +2814,8 @@ _dialogue_frame() {
 _plan=$(mktemp "${TMPDIR:-/tmp}/ddlc-scene.XXXXXX") || die "cannot create a temp file"
 cleanup() {
     if (( MUSIC_TRANSFER )); then music_sfx_quit; else music_quit; fi
-    rm -f "$_plan" "$_plan.bg" "$_plan.bg.key" "$_plan.bgplan" "$_plan.cutsceneplan" "$_plan.cutsceneblank" "$_plan.scene-frame"
+    rm -f "$_plan" "$_plan.bg" "$_plan.bg.key" "$_plan.bgplan" "$_plan.cutsceneplan" "$_plan.cutsceneblank" "$_plan.scene-frame" \
+        "$_plan.poem-old" "$_plan.poem-stage" "$_plan.poem-page"
     _tty_restore
     printf '%s[0m%s[?25h' "$ESC" "$ESC"
     tput cnorm 2>/dev/null || true
@@ -2996,6 +3000,7 @@ _run_line() {
         fadeoutmusic) v_fadeoutmusic $rest ;;
         stopmusic)  v_stopmusic ;;
         poem)       v_poem $rest ;;
+        readpoem)   v_readpoem $rest ;;
         route)      v_route $rest ;;
         unveil)     v_unveil $rest ;;
         veil)       v_veil $rest ;;
