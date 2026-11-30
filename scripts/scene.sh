@@ -324,7 +324,7 @@ _plan=""
 # most expensive thing here to parse and emit: it is dithered, so almost every
 # cell carries its own colour escape.  Rendering it once per scene and replaying
 # the stored bytes is what makes a tween affordable.
-_bg_key() { printf '%s|%s|%s|%s' "$BG" "$COLS" "$ROWS" "$DDLC_ROOT"; }
+_bg_key() { printf '%s|%s|%s|%s|%s' "$BG" "$COLS" "$ROWS" "$DDLC_ROOT" "$CUTSCENE_NAME"; }
 
 _bg_render() {
     local cache=$_plan.bg
@@ -333,9 +333,14 @@ _bg_render() {
         return 0
     fi
     local bplan=$_plan.bgplan
-    printf 'bg 1\n' > "$bplan"
+    if [[ -n $CUTSCENE_NAME ]]; then
+        # Like title art, cutscenes are full-screen sprites with no color key.
+        printf 'sp 1 title 1 1 1 1\n' > "$bplan"
+    else
+        printf 'bg 1\n' > "$bplan"
+    fi
     LC_ALL=C awk -v PLAN="$bplan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
-        -f "$here/lib/render.awk" "$bplan" "$BG" > "$cache"
+        -v HASKEY=0 -v KEYFLOOD=0 -f "$here/lib/render.awk" "$bplan" "$BG" > "$cache"
     printf '%s' "$key" > "$cache.key"
 }
 
@@ -413,7 +418,7 @@ draw() {
     local frame=$'\e[0m'
     # Cutscene art can be smaller than the terminal. Clear the whole stage so
     # the previous room or frame cannot remain visible around its edges.
-    [[ -n $CUTSCENE_NAME ]] && frame+=$(_clear_stage)
+    [[ -n $CUTSCENE_NAME ]] && frame+=$(_cutscene_clear_stage)
     if [[ -n $BG || -n ${BG_FROM:-} ]]; then
         # every row opens with its own cursor move, so the row newlines have to
         # go too: a written newline scrolls the screen (see appear.sh)
@@ -463,6 +468,16 @@ _clear_stage() {
         out+=$'\e'"[${row};1H"$'\e[0m'$'\e[K'
     done
     printf '%s' "$out"
+}
+
+# The title intro fades on black. Use that same backdrop for cutscenes even if
+# the terminal's default background is another color or the art is smaller.
+_cutscene_clear_stage() {
+    local row out=""
+    for (( row = 1; row <= ROWS; row++ )); do
+        out+=$'\e'"[${row};1H"$'\e[0m\e[40m\e[K'
+    done
+    printf '%s\033[0m' "$out"
 }
 
 # Cross-fade the stage into a new background.  The old art is rendered as it is;
@@ -768,9 +783,11 @@ v_cutscene() {
     if (( WAIT && ! FASTFORWARD )) && [[ -t 1 ]]; then
         plan=${_plan}.cutsceneplan
         for level in 0.25 0.45 0.65 0.82 1; do
-            printf 'bg 1 %s %s\n' "$BG" "$level" > "$plan"
+            # Exactly the same sprite renderer, alpha and no-key settings as
+            # _paint_art in title.sh (not the room/background fade renderer).
+            printf 'sp 1 title 1 1 1 %s\n' "$level" > "$plan"
             layer=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
-                -f "$here/lib/render.awk" "$plan" "$BG" | tr -d "\036\r\n")
+                -v HASKEY=0 -v KEYFLOOD=0 -f "$here/lib/render.awk" "$plan" "$BG" | tr -d "\036\r\n")
             BG_LAYER=$layer BG_LAYER_SET=1
             draw
             sleep 0.04
