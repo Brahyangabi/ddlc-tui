@@ -75,11 +75,11 @@ with tempfile.TemporaryDirectory() as folder:
     try:
         wait_for(b'Who should I show my poem to first?'); pump(.5)
         positions=[position(x) for x in ('Sayori','Natsuki','Yuri','Monika')]
-        assert [p[0] for p in positions] == sorted(p[0] for p in positions)
+        assert [p[0] for p in positions] == [4, 6, 8, 10], positions
         for label,(r,c) in zip(('Sayori','Natsuki','Yuri','Monika'),positions):
             assert cells[r][c][1:] == [(0,0,0),(255,182,215)], (label,cells[r][c])
             pink=[i for i,x in enumerate(cells[r]) if x[2] == (255,182,215)]
-            assert len(pink)==30 and pink[0]==25 and pink[-1]==54, (label,pink)
+            assert len(pink)==32 and pink[0]==24 and pink[-1]==55, (label,pink)
             assert abs((c+(len(label)-1)/2)-(pink[0]+pink[-1])/2)<=.5
         send(b'\n'); assert not any(selected(x) for x in ('Sayori','Natsuki','Yuri','Monika'))
         send(b'\x1b[A'); assert selected('Monika')
@@ -125,7 +125,13 @@ with tempfile.TemporaryDirectory() as folder:
     assert len(options) == 1 and len(options[0]) == 19 and options[0].startswith(b'  A really '), options
     out = subprocess.check_output([args[0], '--no-wait', '--cols', '80', '--rows', '24', str(long_scene)], env=env)
     options = re.findall(rb'\x1b\[\d+;\d+H\x1b\[48;2;255;182;215m\x1b\[38;2;0;0;0m([^\x1b]*)', out)
-    assert len(options) == 1 and len(options[0]) == 30, options
+    assert len(options) == 1 and len(options[0]) == 32, options
+    # On a short terminal, moving the choices down must not cover the textbox.
+    short_scene = tmp / 'short-choice.txt'
+    short_scene.write_text('choice text: Pick\n' + ''.join(f'choice Item{i}=missing.txt\n' for i in range(8)))
+    out = subprocess.check_output([args[0], '--no-wait', '--cols', '80', '--rows', '10', str(short_scene)], env=env)
+    choice_rows = re.findall(rb'\x1b\[(\d+);\d+H\x1b\[48;2;255;182;215m\x1b\[38;2;0;0;0m', out)
+    assert choice_rows and all(int(r) < 3 for r in choice_rows), choice_rows
     # Loading anywhere within the group reconstructs the full menu; no choice
     # or subsequent script line is silently selected during capture.
     for line in (1,2,4):

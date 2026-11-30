@@ -29,7 +29,7 @@ _choice_paint() {
     # draw() builds the dialogue in a subshell, so compute the same geometry
     # here instead of relying on its local assignments.
     _box_geom 0
-    local count=${#CHOICE_LABELS[@]} width=30 max_width=$((BOX_W - 4)) area=$((BOX_T - 1))
+    local count=${#CHOICE_LABELS[@]} width=32 max_width=$((BOX_W - 4)) area=$((BOX_T - 1))
     local gap=1 shown start=0 height top left i idx label n pad extra color bg out=""
     (( count && max_width >= 5 && area >= 1 )) || return 0
     # All choices have the same fixed width, regardless of their labels. Only
@@ -41,7 +41,10 @@ _choice_paint() {
     (( shown < 1 )) && return 0
     if (( CHOICE_FOCUS >= shown )); then start=$(( CHOICE_FOCUS - shown + 1 )); fi
     height=$(( shown + (shown-1)*gap ))
-    top=$(( (area-height)/2+1 )); left=$(( BOX_L + (BOX_W-width)/2 ))
+    top=$(( (area-height)/2+2 ))
+    # When the options fill all available rows, keep them above the textbox.
+    (( top+height-1 > area )) && top=$(( area-height+1 ))
+    left=$(( BOX_L + (BOX_W-width)/2 ))
     for ((i=0; i<shown; i++)); do
         idx=$((start+i)); label=$(_cut "${CHOICE_LABELS[idx]}" "$((width-4))" head)
         n=$(_cells "$label"); pad=$(( (width-n)/2 )); extra=$((width-n-pad))
