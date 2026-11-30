@@ -1,2 +1,39 @@
 bg clubroom
-
+sayori pose say1
+cast sayori
+sayori: ...
+sayori pose sayy38: This is a good poem, potatobrh!
+sayori: Are you sure it's your first time?
+mc: Of course...
+mc: It's not that good.
+mc: Am I the kind of guy who would be writing poems in his spare time?
+sayori pose sayy28: Ehehe, I guess you're right~
+sayori pose say17: But that's why it impressed me!
+sayori pose say4: Well, to be honest...
+sayori: I was afraid that you wouldn't do it seriously...
+sayori: Or that you wouldn't write one at all.
+sayori pose say1: I'm really happy just that you wrote one.
+sayori: It just reminds me of how you're really a part of the club now~
+text (Not to mention the fact that I'm standing in front of you in the clubroom...?)
+mc: Er...well, of course.
+mc: I'm not really into it, but that doesn't mean I'll break my promise.
+sayori pose say4: See?
+sayori: It's like I said before, <mc>...
+sayori: Deep down, you're not selfish at all, you know?
+sayori: Trying new things like this for other people...
+sayori pose sayy28: That's something only really good people do!
+mc: Thanks...Sayori.
+text ...I'm not sure if Sayori sees the full picture of my motive here.
+text Then again...
+text I can't deny that she's part of the reason I joined.
+text Knowing how much this means to her and all...
+sayori pose say24: Yeah.
+sayori: And I'm gonna make sure you have lots of fun here, okay?
+sayori: That will be my way of thanking you~
+mc: Alright, I'm going to hold you to that, then.
+sayori pose ori18: Yay~
+sayori: Now you'll read my poem too, right?
+sayori pose say25: Don't worry, I'm really bad at this.
+sayori: Ehehe...
+mc: We'll see about that.
+readpoem sayoripoem1.txt
