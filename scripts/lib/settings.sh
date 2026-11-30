@@ -72,6 +72,8 @@ _settings_paint() {
             if (( value )); then line='[X]'; else line='[ ]'; fi
         else
             filled=$(( (value * barw + 50) / 100 ))
+            # Build with single-byte placeholders so the width limit below
+            # works even when the shell is running in the C/POSIX locale.
             bar=$(_p_blank "$filled"); bar=${bar// /#}
             line=$(_p_blank $(( barw - filled ))); line=${line// /-}
             line="[$bar$line] $(printf '%3d' "$value")%"
@@ -79,7 +81,11 @@ _settings_paint() {
         fi
         # At small widths truncate the visualization rather than painting
         # outside the popup; the labels remain the navigable column.
-        (( right < left + w )) && out+=$'\e'"[${row};${right}H"$P_BODY$P_TEXT"${line:0:$(( left + w - right ))}"
+        if (( right < left + w )); then
+            line=${line:0:$(( left + w - right ))}
+            if (( i != 3 )); then line=${line//\#/█}; line=${line//-/─}; fi
+            out+=$'\e'"[${row};${right}H"$P_BODY$P_TEXT"$line"
+        fi
     done
     line='Esc: Back'
     out+=$'\e'"[$(( top + h - 1 ));$(( left + 2 ))H"$P_BODY$P_TEXT"${line:0:$(( w - 4 ))}"
