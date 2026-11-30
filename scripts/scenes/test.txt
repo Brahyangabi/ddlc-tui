@@ -1,4 +1,18 @@
-cast none
-intrude sayori
-sayori: heya
-stopintrude sayori
+bg corridor
+cast sayori yuri natsuki
+natsuki pose schooltest
+yuri pose yuri2
+
+sayori: I'm Sayori!
+
+hide yuri
+hide natsuki
+
+sayori: Yo where tf is everyone
+
+cast sayori monika natsuki
+
+sayori: lets see
+
+sayori pose say24
+monika pose nikaa8

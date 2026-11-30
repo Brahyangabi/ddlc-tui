@@ -1,0 +1,6 @@
+bg notebook
+cast none
+
+poem act1
+
+next test-day1.txt

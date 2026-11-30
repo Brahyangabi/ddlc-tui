@@ -1,0 +1,8 @@
+bg clubroom
+cast sayori natsuki yuri
+
+text Who did I pick?
+
+route yuri test-yuriroute.txt
+route sayori test-sayoriroute.txt
+route natsuki test-natsukiroute.txt
