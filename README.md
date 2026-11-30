@@ -8,8 +8,8 @@ scene-script runtime for dialogue and staging, and `mpv` for music and sound.
 
 This is **not a complete game**. New Game starts Act 1's opening, clubroom,
 and walk-home scenes, followed by the first poem screen and the fourth scene.
-The fourth scene points to fifth-scene routes that have not been added yet;
-Natsuki's route is planned first.
+The Natsuki fifth-scene route is being written and currently reaches its first
+cutscene; the Sayori and Yuri fifth-scene routes have not been added yet.
 
 Implemented so far: startup screens and title menu, dialogue with a typewriter,
 character poses and staging, music and sound effects, save/load, settings, and
@@ -161,7 +161,9 @@ second. `hide`/`unhide` affect visibility; `veil`/`unveil` affect the displayed
 name. A pose can be set before a character appears or on the same line as
 speech. To change several poses at once, use a line such as
 `natsuki pose y18 monika pose mon7`; the scene redraws after both changes.
-`next FILE` hands off to another scene.
+`next FILE` hands off to another scene. `cutscene NAME` clears the cast and
+fades in `cutscenes/NAME/1.ans`; each `cutscene progress` immediately switches
+to the next numbered frame. Dialogue continues normally over the art.
 
 Music tracks are addressed by number: `playmusic 1.02` resolves the corresponding
 file in `music/`. `stopmusic` cuts immediately; `fadeoutmusic` fades to silence

@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Cutscene fades, frame switches, dialogue, missing art and replay."""
+import os
+from pathlib import Path
+import pty
+import select
+import shutil
+import subprocess
+import tempfile
+import time
+
+root = Path(__file__).resolve().parents[2]
+scripts = root / 'scripts'
+source = (scripts / 'scene.sh').read_text()
+needle = '\ndraw() {\n'
+assert source.count(needle) == 1
+source = source.replace(needle, '''
+draw() {
+    printf '%s|%s|%s|%s|%s|%s\\n' "${ln:-0}" "$CUTSCENE_NAME" "$CUTSCENE_FRAME" "$BG_LAYER_SET" "${A_VAR[natsuki]:-}" "$BG" >> "$TRACE_CUTSCENE"
+''')
+with tempfile.TemporaryDirectory() as folder:
+    tmp = Path(folder); art = tmp / 'assets'
+    (art / 'cutscenes' / 'sample').mkdir(parents=True)
+    (art / 'bgs').mkdir()
+    (art / 'sprites').symlink_to(root / 'sprites', target_is_directory=True)
+    for frame, color in [(1, '200;40;20'), (2, '30;180;60'), (3, '20;30;220')]:
+        (art / 'cutscenes' / 'sample' / f'{frame}.ans').write_text(f'\x1b[38;2;{color}m⣿⣿⣿\n')
+    shutil.copy(art / 'cutscenes/sample/1.ans', art / 'bgs/room.ans')
+    scene = tmp / 'scene.txt'
+    scene.write_text('cast natsuki\ncutscene sample\ntext On frame one.\ncutscene progress\ntext On frame two.\ncutscene progress\ntext On frame three.\ncutscene progress\nbg room\ncutscene progress\ntext Done.\n')
+    with tempfile.NamedTemporaryFile(mode='w', dir=scripts, prefix='.cutscene-', suffix='.sh', delete=False) as f:
+        f.write(source); program = Path(f.name)
+    try:
+        args = ['bash', str(program), '--cols', '60', '--rows', '20', '--frames', '1', '--move-ms', '0', '--appear-ms', '0']
+        trace = tmp / 'trace'
+        env = dict(os.environ, DDLC_ROOT=str(art), DDLC_FS_DIR=str(tmp / 'fs'), TRACE_CUTSCENE=str(trace), DDLC_TYPE_MS='0', TERM='xterm')
+        pid, fd = pty.fork()
+        if pid == 0: os.execvpe('bash', args + [str(scene)], env)
+        output = b''
+        try:
+            # Advance the four dialogue lines, waiting for each to be painted.
+            for line in (b'On frame one.', b'On frame two.', b'On frame three.', b'Done.'):
+                deadline = time.monotonic() + 20
+                while line not in output:
+                    assert time.monotonic() < deadline, (line, output[-1000:])
+                    if select.select([fd], [], [], .1)[0]: output += os.read(fd, 65536)
+                output = b''
+                os.write(fd, b' ')
+            _, status = os.waitpid(pid, 0); pid = 0
+            assert os.waitstatus_to_exitcode(status) == 0, status
+        finally:
+            if pid:
+                os.kill(pid, 9); os.waitpid(pid, 0)
+            os.close(fd)
+        frames = [x.split('|') for x in trace.read_text().splitlines()]
+        fade = [x for x in frames if x[0] == '2' and x[1] == 'sample']
+        assert [x[3] for x in fade] == ['1'] * 5 + ['0'], fade
+        assert all(x[4] == '' for x in fade), fade
+        for line, frame in [('4', '2'), ('6', '3')]:
+            draws = [x for x in frames if x[0] == line]
+            assert len(draws) == 1 and draws[0][2:4] == [frame, '0'], draws
+        assert not [x for x in frames if x[0] == '8'], 'missing frame must not repaint or advance'
+        # Replaying from a save reconstructs frame 2 and advances to 3 exactly
+        # once without a fade; missing frames and progress after bg are safe.
+        trace.write_text('')
+        run = subprocess.run(args + ['--no-wait', '--from-line', '5', str(scene)], env=env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True, timeout=30)
+        frames = [x.split('|') for x in trace.read_text().splitlines()]
+        assert any(x[0] == '5' and x[2:4] == ['2', '0'] for x in frames), frames
+        assert any(x[0] == '6' and x[2:4] == ['3', '0'] for x in frames), frames
+        assert b'missing frame sample/4.ans' in run.stderr, run.stderr
+        assert b'no active cutscene' in run.stderr, run.stderr
+        scene.write_text('cutscene missing\ncutscene ../sample\ntext Still running.\n')
+        run = subprocess.run(args + ['--no-wait', str(scene)], env=env,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=30)
+        assert b'missing frame missing/1.ans' in run.stderr and b'invalid name' in run.stderr, run.stderr
+        assert b'Still running.' in run.stdout
+        print('Cutscene fade, instant progress, dialogue, missing frames and replay passed')
+    finally:
+        program.unlink(missing_ok=True)

@@ -34,6 +34,21 @@ You should not need `scale` at all: layout measures the *ink* in each `.ans`
 `scripts/appear.sh --scale` and the scene directive `scale CHAR N` remain
 available for art that is exported at the wrong size.
 
+## Cutscenes
+
+Put numbered frames in `cutscenes/NAME/1.ans`, `2.ans`, and so on:
+
+    cutscene natsukifirstact1
+    text ...
+    cutscene progress
+    natsuki: Dialogue continues over the new frame.
+
+Starting a cutscene clears the cast like `cast none` and fades in frame 1.
+`cutscene progress` switches to the next frame immediately, without a fade.
+Dialogue and staging work normally on top. A `bg` or `clear` ends the cutscene;
+missing frames warn and leave the current image in place. Saves replay the
+frame changes to reconstruct the current image.
+
 ## Music
 
 Use `playmusic 1.02` to start a track, `stopmusic` for an abrupt cut, or
@@ -122,7 +137,7 @@ you want when capturing frames.
 menu, asks for the player's name and then starts `first-scene-act1.txt` with
 `--player NAME`. The first scene continues into the clubroom and walk-home
 scenes, then `poem-day1.txt` and `fourth-scene-act1.txt`. The fourth scene
-selects a fifth-scene route based on the poem winner; those route files have not
-been added yet.
+selects a fifth-scene route based on the poem winner. Natsuki's route currently
+reaches its first cutscene; the Sayori and Yuri route files are not yet added.
 
 Any `mc: ...` line shows the player's name in the name plate.
