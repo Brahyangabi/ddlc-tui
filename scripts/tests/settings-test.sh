@@ -8,6 +8,24 @@ export DDLC_ROOT=$root DDLC_FS_DIR=$tmp/fs
 . "$root/scripts/lib/prompt.sh"
 . "$root/scripts/lib/settings.sh"
 COLS=80 ROWS=24
+# Slider glyphs must stay intact even when Bash runs in the C locale. Verify
+# exact 0%, 50%, 100% bars and the narrow-panel clipping path.
+SET_TEXT=0 SET_MUSIC=50 SET_SOUND=100
+LC_ALL=C _settings_paint > "$tmp/glyphs"
+python3 - "$tmp/glyphs" <<'PY'
+import sys
+panel = open(sys.argv[1], encoding='utf-8').read()
+assert '[' + '─'*20 + ']   0%' in panel
+assert '[' + '█'*10 + '─'*10 + ']  50%' in panel
+assert '[' + '█'*20 + '] 100%' in panel
+assert '#' not in panel
+PY
+COLS=30 LC_ALL=C _settings_paint > "$tmp/narrow"
+python3 - "$tmp/narrow" <<'PY'
+import sys
+open(sys.argv[1], encoding='utf-8').read()
+PY
+SET_TEXT=10 SET_MUSIC=100 SET_SOUND=100
 # Initial right/left cannot adjust anything, and up/down cannot leave a slider
 # while editing. Both Enter and Space can activate/deactivate a slider.
 keys=(right space left down enter down space left space down space left space down space escape)
