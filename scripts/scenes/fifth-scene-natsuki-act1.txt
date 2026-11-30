@@ -7,4 +7,3 @@ text She seems to be annoyed by something.
 text I approach her, in case she needs a hand
 
 next fifth-half-scene-natsuki-act1.txt
-

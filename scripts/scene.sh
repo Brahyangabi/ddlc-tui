@@ -93,6 +93,8 @@ scene.sh vocabulary -- a scene file is one directive per line
 (# starts a comment, blank lines are ignored)
 
   bg NAME                 background, or `bg none`
+  cutscene NAME           clear the cast and fade in cutscenes/NAME/1.ans
+  cutscene progress       immediately display the next numbered frame
   cast CHAR ...           who is on screen, left to right.  Positions follow
                           the count, the way DDLC does it:
                             1 -> centre   2 -> left, right
@@ -198,6 +200,7 @@ fi
 # at most one of each.  A_POS is her *target* left-edge fraction, S_POS the
 # value the current animation started from; the tween walks between them.
 BG=""
+CUTSCENE_NAME="" CUTSCENE_FRAME=0
 BG_FROM=""          # the background being faded out from, if any
 BG_LAYER=""         # the exact bytes draw() should use for the stage
 BG_LAYER_SET=0      # ...and whether that empty string means "blank stage".
@@ -408,6 +411,9 @@ draw() {
     # The background art often sets only a foreground colour. Start from the
     # terminal defaults so the last dialogue frame's fill cannot tint the stage.
     local frame=$'\e[0m'
+    # Cutscene art can be smaller than the terminal. Clear the whole stage so
+    # the previous room or frame cannot remain visible around its edges.
+    [[ -n $CUTSCENE_NAME ]] && frame+=$(_clear_stage)
     if [[ -n $BG || -n ${BG_FROM:-} ]]; then
         # every row opens with its own cursor move, so the row newlines have to
         # go too: a written newline scrolls the screen (see appear.sh)
@@ -431,7 +437,9 @@ draw() {
     # after.  They are two rows of background that the characters stand in front
     # of, so anything painted there has to go down first and be covered by the
     # sprite: doing it afterwards cuts the doki off at the knees.
-    frame+=$(_plate_clear_bg)
+    # A fade layer already contains the dimmed stage; restoring cached rows
+    # here would paint a bright strip of the fully lit frame over the fade.
+    (( BG_LAYER_SET )) || frame+=$(_plate_clear_bg)
     if (( ${#files[@]} )); then
         local slines=""
         slines=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" -v NOBG=1 \
@@ -700,6 +708,8 @@ layout_for() {   # layout_for N i -> position of the i-th of N
 
 # ---- verbs -----------------------------------------------------------------
 v_bg() {
+    # An explicit room change ends the active cutscene, even if art is missing.
+    CUTSCENE_NAME="" CUTSCENE_FRAME=0
     if [[ ${1:-} == none ]]; then BG=""; return 0; fi
     [[ -n ${1:-} ]] || die "bg wants a name"
     if ! ddlc_resolve_bg "$1"; then
@@ -727,6 +737,47 @@ v_bg() {
         return 0
     fi
     BG=$to
+    draw
+}
+
+# A cutscene is a numbered full-stage image sequence; text and character
+# directives continue to use the ordinary stage and dialogue renderer.
+v_cutscene() {
+    local arg=${1:-} file next level plan layer
+    [[ -n $arg ]] || { warn 'cutscene: expected a name or progress'; return 0; }
+    if [[ $arg == progress ]]; then
+        [[ -n $CUTSCENE_NAME ]] || { warn 'cutscene progress: no active cutscene'; return 0; }
+        next=$((CUTSCENE_FRAME + 1))
+        file=$DDLC_ROOT/cutscenes/$CUTSCENE_NAME/$next.ans
+        [[ -r $file ]] || { warn "cutscene: missing frame $CUTSCENE_NAME/$next.ans -- keeping the current frame"; return 0; }
+        CUTSCENE_FRAME=$next
+        BG=$file
+        draw
+        return 0
+    fi
+    [[ $arg =~ ^[a-zA-Z0-9_-]+$ ]] || { warn "cutscene: invalid name '$arg'"; return 0; }
+    clear_cast
+    file=$DDLC_ROOT/cutscenes/$arg/1.ans
+    if [[ ! -r $file ]]; then
+        warn "cutscene: missing frame $arg/1.ans -- keeping the current background"
+        return 0
+    fi
+    CUTSCENE_NAME=$arg CUTSCENE_FRAME=1 BG=$file
+    # Same fade-in levels and cadence as the title intro. The frame remains a
+    # normal background afterwards, including during saves, dialogue and casts.
+    if (( WAIT && ! FASTFORWARD )) && [[ -t 1 ]]; then
+        plan=${_plan}.cutsceneplan
+        for level in 0.25 0.45 0.65 0.82 1; do
+            printf 'bg 1 %s %s\n' "$BG" "$level" > "$plan"
+            layer=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
+                -f "$here/lib/render.awk" "$plan" "$BG" | tr -d "\036\r\n")
+            BG_LAYER=$layer BG_LAYER_SET=1
+            draw
+            sleep 0.04
+        done
+        BG_LAYER="" BG_LAYER_SET=0
+        rm -f "$plan"
+    fi
     draw
 }
 
@@ -2382,7 +2433,7 @@ v_scale() {
     BASE_SCALE[$REPLY]=$sc
 }
 
-v_clear() { clear_cast; BG=""; D_WHO=""; D_TEXT=""; D_SHOWN=0; D_SHOWN_NEXT=0; printf '%s[H%s[2J' "$ESC" "$ESC"; }
+v_clear() { clear_cast; BG=""; CUTSCENE_NAME=""; CUTSCENE_FRAME=0; D_WHO=""; D_TEXT=""; D_SHOWN=0; D_SHOWN_NEXT=0; printf '%s[H%s[2J' "$ESC" "$ESC"; }
 v_allhide() { clear_cast; }
 
 # ---- dialogue box ----------------------------------------------------------
@@ -2886,6 +2937,7 @@ _run_line() {
     # shellcheck disable=SC2086
     case $verb in
         bg)       v_bg $rest ;;
+        cutscene) v_cutscene $rest ;;
         cast)     v_cast $rest ;;
         place)    v_place $rest ;;
         move)     v_move $rest ;;
