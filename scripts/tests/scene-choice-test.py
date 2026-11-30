@@ -13,7 +13,7 @@ root = Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory() as folder:
     tmp = Path(folder); scene = tmp / 'choice.txt'; target = tmp / 'target.txt'
     target.write_text('text TARGET_NATSUKI\n')
-    scene.write_text(f'choice text: Who should I show my poem to first?\nchoice Sayori=missing.txt\nchoice Natsuki={target}\nchoice Yuri={target}\nchoice Monika={target}\ntext MUST_NOT_RUN\n')
+    scene.write_text(f'choice text: Who should I show my poem to first?\nchoice Sayori=missing.txt\nchoice Natsuki=_text BRANCH_LINE_ _next {target}_\nchoice Yuri={target}\nchoice Monika={target}\ntext MUST_NOT_RUN\n')
     env = dict(os.environ, DDLC_FS_DIR=str(tmp/'fs'), DDLC_TYPE_MS='0', TERM='xterm')
     args = [str(root/'scripts/scene.sh'), '--cols', '80', '--rows', '24', '--frames', '1', '--move-ms', '0', '--appear-ms', '0', str(scene)]
     output = subprocess.check_output(args[:-1] + ['--no-wait', str(scene)], env=env)
@@ -108,6 +108,9 @@ with tempfile.TemporaryDirectory() as folder:
         send(b'\x1b[A'); assert selected('Monika')
         send(b'\x1b[A'); assert selected('Yuri')
         send(b'\x1b[A'); assert selected('Natsuki')
+        send(b'\n', 1); wait_for(b'BRANCH_LINE')
+        for r, _ in positions:
+            assert all(cell[2] not in ((255,182,215), (255,225,238)) for cell in cells[r]), (r, cells[r])
         send(b'\n', 1); wait_for(b'TARGET_NATSUKI')
         assert b'MUST_NOT_RUN' not in raw
         send(b'q'); _,status=os.waitpid(pid,0); pid=0

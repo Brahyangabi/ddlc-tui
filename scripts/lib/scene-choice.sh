@@ -52,6 +52,8 @@ _choice_execute() {
     # Retain compatibility with existing direct scene-file choices.
     if [[ $action != _* ]]; then
         if [[ -r $action || -r $here/scenes/$action ]]; then
+            CHOICE_VISIBLE=0
+            BG_CLEAR_NEXT=1; draw
             v_next "$action"; ROUTE_HANDOFF=1; return 0
         fi
         warn "choice: scene '$action' is not available yet"
@@ -66,7 +68,12 @@ _choice_execute() {
     if (( resume_step > ${#CHOICE_COMMANDS[@]} )); then
         warn 'choice: saved command no longer exists'; return 1
     fi
+    # Dialogue normally repaints only its own box. Remove the menu now,
+    # before any command runs (even a pause or music command), by restoring
+    # the complete stage and cast. Clear first for backgrounds smaller than
+    # the terminal, whose uncovered cells would otherwise retain the choices.
     CHOICE_VISIBLE=0
+    BG_CLEAR_NEXT=1; draw
     CHOICE_ACTION_LINE=$CHOICE_START_LINE CHOICE_ACTION_INDEX=$index
     local ln=$CHOICE_START_LINE
     for ((step=0; step<${#CHOICE_COMMANDS[@]}; step++)); do
