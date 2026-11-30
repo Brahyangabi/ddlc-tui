@@ -1,0 +1,128 @@
+bg closet
+playmusic 1.05
+natsuki pose n4r22
+cast natsuki
+mc: You looking for something in there?
+natsuki pose n4x22: Freaking Monika...
+natsuki: She never puts my stuff back in the right spot!
+natsuki: What's the point in keeping your collection organized if someone else is just gonna mess it up?
+text Natsuki slides a bunch of stacked books and boxes across the shelf.
+mc: Manga...
+natsuki pose n2c: You read manga, right?
+mc: Ah—
+mc: ...Sometimes...
+text Manga is one of those things where you can't admit you're really into it until you figure out where the other person stands.
+mc: ...How did you know, anyway?
+natsuki pose n2k22: I heard you bring it up at some point.
+natsuki: Besides, it's kind of written on your face.
+mc: What's that supposed to mean...?
+mc: I-I see...
+text There's a lone volume of manga amidst a stack of various books on the side of one of the shelves.
+text Curious, I pull it out of the stack.
+natsuki pose schoold: *There* it is!
+text Natsuki snatches it out of my hand.
+text She then turns to a box of manga and slips the volume right into the middle of the rest.
+natsuki pose y15: Aah, much better!
+natsuki: Seeing a box set with one book missing is probably the most irritating sight in the world.
+mc: I know that feel...
+text I get a closer look at the box she's admiring.
+mc: Parfait Girls...?
+text It's a series I've never heard of in my life.
+text That means it's either way out of my demographic, or it's simply terrible.
+natsuki pose 3g22: If you're gonna judge, you can go do it through the glass on that door.
+text She points to the classroom door.
+mc: H-Hey, I wasn't judging anything...!
+mc: I didn't even say anything.
+natsuki pose c3: It was the tone of your voice.
+natsuki: But I'll tell you one thing, <mc>.
+natsuki pose y23: Consider this a lesson straight from the Literature Club: Don't judge a book by it's cover!
+natsuki: In fact—
+text Natsuki pulls out the first volume of Parfait Girls from the box.
+natsuki: I'm gonna show you exactly why!
+text She shoves the book right into my hands.
+mc: Ah...
+text I stare at the cover.
+text It features four girls in colorful attire striking animated feminine poses.
+text It's...exceedingly "moe".
+natsuki pose y16: Don't just stand there!
+mc: Uwa—
+cast none
+natsuki pose n2a
+text Natsuki grabs my arm and pulls me out of the closet.
+text She then takes a seat against the wall, beneath the windowsills.
+text She pats on the ground next to her, signaling me to sit there.
+bg clubroom
+cast natsuki
+mc: Wouldn't chairs be more comfortable...?
+text I take my seat.
+natsuki pose n2k22: Chairs wouldn't work.
+natsuki: We can't read at the same time like that.
+mc: Eh? Why's that?
+mc: Ah...I guess it's easier to be close together like this...
+natsuki pose n2o22: —!
+natsuki pose 3r22: D-Don't just say that!
+natsuki: You'll make me feel weird about it!
+text Natsuki crosses her arms and scootches an inch away from me.
+mc: Sorry...
+natsuki pose 3g22
+text I didn't exactly expect to be sitting this close to her, either...
+text Not that I can say it's a particularly bad thing.
+text I open the book.
+text It's only a few seconds before Natsuki once again inches closer, reclaiming the additional space while she hopes I won't notice.
+text I can feel her peering over my shoulder, much more eager to begin reading than I am.
+natsuki pose schoolj: Wow, how long has it been since I read the beginning...?
+mc: Hm?
+mc: You don't go back and flip through the older volumes every now and then?
+natsuki pose n2k22: Not really.
+natsuki: Maybe sometimes after I've already finished the series.
+natsuki pose n2c: Hey, are you paying attention?
+mc: Uh...
+text I am, but nothing's really happened yet, so I can talk at the same time.
+text It looks like it's about a bunch of friends in high school.
+text Typical slice-of-life affair.
+text I kind of grew out of these, since it's rare for the writing to be entertaining enough to make up for the lack of plot.
+mc: So...
+mc: What should I expect from this?
+mc: Is there going to be plot?
+natsuki pose n4w22: Well, obviously!
+natsuki: You think I would enjoy something that didn't have a plot?
+natsuki pose n4c: I mean...
+natsuki pose n2c: Well, I guess I know what you're saying...
+natsuki pose n2k22: A lot of the beginning is about simple things...
+natsuki: Like there's a really funny chapter where they're obsessed with a guy at the ice cream shop...
+natsuki pose n2c: But that just helps you get to know the characters!
+natsuki: And besides, it's still entertaining.
+natsuki pose n2d: But later on, there's all kinds of drama...
+natsuki: Like when they get into all their backstories, and when some of the romance starts to happen...
+natsuki: That's really what makes it so good.
+natsuki pose n2a: There are so many touching parts.
+mc: Ah, is that so?
+mc: It sounds like you really know what you're talking about.
+mc: Maybe I underestimated you.
+natsuki pose n2z: Ehehe.
+natsuki pose schoole: ...Hey, wait!
+natsuki: What's *that* supposed to mean?!
+mc: Uwa—
+text Natsuki gives me a little shove.
+mc: I just meant that I haven't seen you at your full power...
+natsuki pose hmph: Hmph. Good save.
+mc: Ah... This chapter seems like it's about baking.
+mc: This is just a guess, but is there a lot of baking in this manga?
+natsuki pose 3b: Well—
+text Natsuki pauses for a moment, as if she doesn't want to admit something.
+natsuki pose n2q22: ...Yeah.
+natsuki: Why does that matter?
+mc: It doesn't, I was just curious
+mc: Since you enjoy baking too, right?
+natsuki pose schooln: That's—
+natsuki: Just a coincidence!
+natsuki pose schoolt: I just happened to get into baking around the same time I got this manga.
+natsuki: Like I would ever get into anything because it's in a manga.
+natsuki pose n4y22: I feel bad for anyone that impressionable.
+natsuki: Ahaha!
+text Definitely not a coincidence...
+text I guess that explains Natsuki's interest in baking.
+text Still, of all the hobbies to pick up from a manga, that's definitely one of the better ones.
+text Not to mention she's really good at it, so who am I to judge?
+cutscene natsukifirstact1
+text ...

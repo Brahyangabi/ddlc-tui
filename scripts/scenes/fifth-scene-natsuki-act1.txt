@@ -1,0 +1,10 @@
+bg clubroom
+cast none
+
+natsuki: Ugh...!
+text I hear Natsuki utter an exasperated sigh from within the closet.
+text She seems to be annoyed by something.
+text I approach her, in case she needs a hand
+
+next fifth-half-scene-natsuki-act1.txt
+
