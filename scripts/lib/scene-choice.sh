@@ -22,6 +22,77 @@ _choice_add() {
     CHOICE_LABELS+=("$label"); CHOICE_TARGETS+=("$target")
 }
 
+# Parse underscore-wrapped commands without evaluating shell code. A closing
+# underscore is followed by whitespace or end of input; underscores inside
+# filenames and words therefore remain part of the command.
+_choice_parse() {
+    local input=$1 command c next i closed
+    CHOICE_COMMANDS=()
+    while [[ -n $input ]]; do
+        input=${input#"${input%%[![:space:]]*}"}
+        [[ -n $input ]] || break
+        [[ $input == _* ]] || return 1
+        input=${input:1}; command=""; closed=0
+        for ((i=0; i<${#input}; i++)); do
+            c=${input:i:1}; next=${input:i+1:1}
+            if [[ $c == _ && ( -z $next || $next == [[:space:]] ) ]]; then
+                input=${input:i+1}; closed=1; break
+            fi
+            command+=$c
+        done
+        (( closed )) && [[ -n ${command//[[:space:]]/} ]] || return 1
+        CHOICE_COMMANDS+=("$command")
+    done
+    (( ${#CHOICE_COMMANDS[@]} > 0 ))
+}
+
+_choice_execute() {
+    local index=$1 resume_step=${2:-0} action step target failed=0
+    action=${CHOICE_TARGETS[index]}
+    # Retain compatibility with existing direct scene-file choices.
+    if [[ $action != _* ]]; then
+        if [[ -r $action || -r $here/scenes/$action ]]; then
+            v_next "$action"; ROUTE_HANDOFF=1; return 0
+        fi
+        warn "choice: scene '$action' is not available yet"
+        _notify 'That scene is not available yet.'
+        return 1
+    fi
+    if ! _choice_parse "$action"; then
+        warn "choice: malformed command sequence for '${CHOICE_LABELS[index]}'"
+        _notify 'That choice is not available yet.'
+        return 1
+    fi
+    if (( resume_step > ${#CHOICE_COMMANDS[@]} )); then
+        warn 'choice: saved command no longer exists'; return 1
+    fi
+    CHOICE_VISIBLE=0
+    CHOICE_ACTION_LINE=$CHOICE_START_LINE CHOICE_ACTION_INDEX=$index
+    local ln=$CHOICE_START_LINE
+    for ((step=0; step<${#CHOICE_COMMANDS[@]}; step++)); do
+        CHOICE_ACTION_STEP=$((step+1))
+        if (( resume_step && step+1 < resume_step )); then FASTFORWARD=1; else FASTFORWARD=0; fi
+        target=${CHOICE_COMMANDS[step]}
+        # Missing destinations are unfinished routes, not fatal errors.
+        if [[ $target =~ ^(next|goto)[[:space:]]+([^[:space:]]+)$ ]] &&
+           [[ ! -r ${BASH_REMATCH[2]} && ! -r $here/scenes/${BASH_REMATCH[2]} ]]; then
+            warn "choice: scene '${BASH_REMATCH[2]}' is not available yet"
+            _notify 'That scene is not available yet.'
+            CONTINUE_MUSIC=0; failed=1
+            break
+        fi
+        [[ $target =~ ^popup[[:space:]]+(title|body|buttons?): ]] || _scene_popup_flush
+        _run_line "$target"
+        if [[ -n ${SCENE_NEXT:-} ]]; then ROUTE_HANDOFF=1; break; fi
+        (( ROUTE_HANDOFF )) && break
+    done
+    _scene_popup_flush
+    FASTFORWARD=0
+    CHOICE_ACTION_LINE="" CHOICE_ACTION_INDEX="" CHOICE_ACTION_STEP=""
+    if (( failed )); then CHOICE_VISIBLE=1; return 1; fi
+    return 0
+}
+
 # Paint equal-width one-row choices above the dialogue box. When the available
 # height is small the visible window follows the current focus.
 _choice_paint() {
@@ -66,6 +137,14 @@ _choice_reset() {
 _choice_flush() {
     (( CHOICE_PENDING )) || return 0
     if (( CHOICE_SKIP )); then _choice_reset; return 0; fi
+    if (( ${CHOICE_RESUME_PENDING:-0} )) && [[ ${CHOICE_RESUME_LINE:-} == "$CHOICE_START_LINE" ]]; then
+        CHOICE_RESUME_PENDING=0
+        if [[ ${CHOICE_RESUME_INDEX:-} =~ ^[0-9]+$ && ${CHOICE_RESUME_STEP:-} =~ ^[1-9][0-9]*$ ]] && (( CHOICE_RESUME_INDEX < ${#CHOICE_LABELS[@]} )); then
+            _choice_execute "$CHOICE_RESUME_INDEX" "$CHOICE_RESUME_STEP" || true
+            _choice_reset; return 0
+        fi
+        warn 'choice: invalid saved branch; showing menu'
+    fi
     if (( ${#CHOICE_LABELS[@]} == 0 )); then
         warn 'choice: no valid options'; _choice_reset; return 0
     fi
@@ -101,15 +180,11 @@ _choice_flush() {
             choices:escape)
                 mode=text; CHOICE_FOCUS=-1; draw ;;
             choices:space|choices:enter)
-                target=${CHOICE_TARGETS[CHOICE_FOCUS]}
                 music_sfx select2
-                if [[ -r $target || -r $here/scenes/$target ]]; then
-                    v_next "$target"
-                    ROUTE_HANDOFF=1
-                    break
-                fi
-                warn "choice: scene '$target' is not available yet"
-                _notify 'That scene is not available yet.'
+                STTY_SAVED=$save; _tty_restore
+                if _choice_execute "$CHOICE_FOCUS"; then break; fi
+                _tty_raw || break
+                save=$STTY_SAVED
                 draw
                 ;;
             text:escape) : ;; # never leave a decision merely by pressing Escape

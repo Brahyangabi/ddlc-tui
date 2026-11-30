@@ -134,7 +134,7 @@ scene.sh vocabulary -- a scene file is one directive per line
   popup body: TEXT<color>  popup body text (title and body are optional)
   popup buttons: OK=close<white>  close with Space/Enter
   choice text: QUESTION   text shown in the dialogue box
-  choice LABEL=FILE       adjacent choice lines form one selectable group
+  choice LABEL=_command_ _command_   selectable sequence of scene commands
   stopmusic               stop the music dead, no fade
   unhide CHAR ...         bring her back, fading in where she was.
   cast none               empty the stage (same as clear, reads better in a script)
@@ -181,6 +181,15 @@ fi
 
 [[ -n $SCENE ]] || die "no scene file given (try --verbs)"
 [[ -r $SCENE ]] || die "cannot read scene: $SCENE"
+# Inline choice-save metadata is consumed only during this load, never when
+# the slot is merely the default for later saves or a subsequent scene.
+CHOICE_RESUME_PENDING=0
+[[ -n $SAVE_SLOT && $SCENE_START != 0 ]] && CHOICE_RESUME_PENDING=1
+if (( CHOICE_RESUME_PENDING )); then
+    CHOICE_RESUME_LINE=$(save_field "$SAVE_SLOT" choice_line || true)
+    CHOICE_RESUME_INDEX=$(save_field "$SAVE_SLOT" choice_index || true)
+    CHOICE_RESUME_STEP=$(save_field "$SAVE_SLOT" choice_step || true)
+fi
 [[ $SCENE_START =~ ^[0-9]+$ ]] || die "invalid saved line: $SCENE_START"
 SCENE_START=$((10#$SCENE_START))
 if (( SCENE_START )); then
@@ -1522,7 +1531,8 @@ _rs_apply() {
 _save_here() {
     local slot=$1
     [[ -n $SCENE && -n ${ln:-} ]] || return 1
-    save_write "$slot" "$SCENE" "$ln" "$PLAYER_NAME" "${MUSIC_NOW:-}" || return 1
+    save_write "$slot" "$SCENE" "$ln" "$PLAYER_NAME" "${MUSIC_NOW:-}" \
+        "${CHOICE_ACTION_LINE:-}" "${CHOICE_ACTION_INDEX:-}" "${CHOICE_ACTION_STEP:-}" || return 1
     SAVE_SLOT=$slot
     return 0
 }

@@ -100,7 +100,7 @@ save_slot_exists() {
 
 # save_write SLOT SCENE LINE [NAME] [MUSIC] -> 0 on success
 save_write() {
-    local slot=$1 scene=$2 line=$3 name=${4-} music=${5-} p dir
+    local slot=$1 scene=$2 line=$3 name=${4-} music=${5-} choice_line=${6-} choice_index=${7-} choice_step=${8-} p dir
     p=$(save_slot_path "$slot") || return 1
     dir=${p%/*}
     mkdir -p -- "$dir" 2>/dev/null || return 1
@@ -109,6 +109,11 @@ save_write() {
         printf 'line=%s\n' "$line"
         printf 'name=%s\n' "$name"
         printf 'music=%s\n' "$music"
+        # Inline choice commands share a scene line. Record which branch and
+        # command was visible so loading resumes that dialogue, not the menu.
+        if [[ $choice_line =~ ^[0-9]+$ && $choice_index =~ ^[0-9]+$ && $choice_step =~ ^[0-9]+$ ]]; then
+            printf 'choice_line=%s\nchoice_index=%s\nchoice_step=%s\n' "$choice_line" "$choice_index" "$choice_step"
+        fi
         # A save must keep the poem result from that moment, not whichever
         # poem was completed most recently in a different playthrough.
         local girl score

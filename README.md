@@ -167,8 +167,8 @@ fades in `cutscenes/NAME/1.ans`; each `cutscene progress` crossfades to the
 next numbered frame over about 0.25 seconds, plus rendering time. Dialogue
 continues over the art. `cutscene end` fades back to the background from before
 the cutscene, or to a `bg NAME` queued during it, with the cast cleared.
-Consecutive `choice text: QUESTION` and `choice LABEL=FILE` lines make a menu;
-Up enters the choices, and Space or Enter opens the selected scene.
+Consecutive `choice text: QUESTION` and `choice LABEL=_command_ _command_` lines make a menu;
+Up enters the choices, and Space or Enter executes the selected commands in order.
 
 Music tracks are addressed by number: `playmusic 1.02` resolves the corresponding
 file in `music/`. `stopmusic` cuts immediately; `fadeoutmusic` fades to silence

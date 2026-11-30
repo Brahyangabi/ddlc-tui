@@ -60,19 +60,21 @@ background changes to reconstruct the current image.
 Put a question and its options on consecutive `choice` lines:
 
     choice text: Who should I show my poem to first?
-    choice Sayori=sayori-poem1-natsukiver.txt
-    choice Natsuki=natsuki-poem1-natsukiver.txt
-    choice Yuri=yuri-poem1-natsukiver.txt
-    choice Monika=monika-poem1-natsukiver.txt
+    choice Sayori=_text I'll show Sayori first._ _continuemusic_ _next sayori-poem1-natsukiver.txt_
+    choice Natsuki=_text Natsuki goes first._ _next natsuki-poem1-natsukiver.txt_
 
 The question appears in the dialogue box. The centered choices have a fixed
 width, reduced only when necessary to fit a narrow dialogue box. Choices start
 unfocused; press Up to enter them, Up/Down to move, and Space/Enter to open the
-selected scene. Down
+selected commands in order, as ordinary scene lines. Each command is enclosed
+in underscores, separated by whitespace. Underscores within words or filenames
+are allowed; an underscore followed by whitespace ends the command. Older
+`choice LABEL=FILE` options still open a scene directly. Down
 from the last choice enters Save/Load/Settings; Up from the buttons returns to
 the choices. Escape stops selecting without choosing. A missing destination
-warns and leaves the choices open. Saving here returns to the complete choice
-menu on load. Noninteractive capture shows the menu without selecting anything.
+warns without crashing. Saving at the menu returns to the complete choice
+menu; saving within a selected sequence resumes that command and replays earlier
+commands to restore the stage. Noninteractive capture shows the menu without selecting anything.
 
 ## Music
 
