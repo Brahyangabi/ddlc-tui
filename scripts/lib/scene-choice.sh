@@ -29,16 +29,11 @@ _choice_paint() {
     # draw() builds the dialogue in a subshell, so compute the same geometry
     # here instead of relying on its local assignments.
     _box_geom 0
-    local count=${#CHOICE_LABELS[@]} width=0 max_width=$((BOX_W - 4)) area=$((BOX_T - 1))
+    local count=${#CHOICE_LABELS[@]} width=30 max_width=$((BOX_W - 4)) area=$((BOX_T - 1))
     local gap=1 shown start=0 height top left i idx label n pad extra color bg out=""
     (( count && max_width >= 5 && area >= 1 )) || return 0
-    # All options share the longest label's width plus two spaces on each
-    # side, rather than stretching almost the full width of the text box.
-    for label in "${CHOICE_LABELS[@]}"; do
-        n=$(_cells "$label")
-        (( n > width )) && width=$n
-    done
-    width=$((width + 4))
+    # All choices have the same fixed width, regardless of their labels. Only
+    # reduce it on a narrow terminal so it still fits inside the dialogue box.
     (( width > max_width )) && width=$max_width
     (( area < count * 2 - 1 )) && gap=0
     shown=$(( (area + gap) / (1 + gap) ))
