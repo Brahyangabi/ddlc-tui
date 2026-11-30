@@ -71,8 +71,10 @@ _choice_execute() {
     local ln=$CHOICE_START_LINE
     for ((step=0; step<${#CHOICE_COMMANDS[@]}; step++)); do
         CHOICE_ACTION_STEP=$((step+1))
-        if (( resume_step && step+1 < resume_step )); then FASTFORWARD=1; else FASTFORWARD=0; fi
         target=${CHOICE_COMMANDS[step]}
+        # Finish any preceding popup under its own replay state.
+        [[ $target =~ ^popup[[:space:]]+(title|body|buttons?): ]] || _scene_popup_flush
+        if (( resume_step && step+1 < resume_step )); then FASTFORWARD=1; else FASTFORWARD=0; fi
         # Missing destinations are unfinished routes, not fatal errors.
         if [[ $target =~ ^(next|goto)[[:space:]]+([^[:space:]]+)$ ]] &&
            [[ ! -r ${BASH_REMATCH[2]} && ! -r $here/scenes/${BASH_REMATCH[2]} ]]; then
@@ -81,7 +83,6 @@ _choice_execute() {
             CONTINUE_MUSIC=0; failed=1
             break
         fi
-        [[ $target =~ ^popup[[:space:]]+(title|body|buttons?): ]] || _scene_popup_flush
         _run_line "$target"
         if [[ -n ${SCENE_NEXT:-} ]]; then ROUTE_HANDOFF=1; break; fi
         (( ROUTE_HANDOFF )) && break
@@ -89,7 +90,11 @@ _choice_execute() {
     _scene_popup_flush
     FASTFORWARD=0
     CHOICE_ACTION_LINE="" CHOICE_ACTION_INDEX="" CHOICE_ACTION_STEP=""
-    if (( failed )); then CHOICE_VISIBLE=1; return 1; fi
+    if (( failed )); then
+        CHOICE_VISIBLE=1
+        if (( CHOICE_HAS_TEXT )); then D_WHO=""; D_TEXT=$(_expand_names "$CHOICE_TEXT"); D_SLANT=0; fi
+        return 1
+    fi
     return 0
 }
 
