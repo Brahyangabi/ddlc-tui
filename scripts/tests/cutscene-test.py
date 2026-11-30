@@ -17,6 +17,9 @@ assert source.count(needle) == 1
 source = source.replace(needle, '''
 draw() {
     printf '%s|%s|%s|%s|%s|%s\\n' "${ln:-0}" "$CUTSCENE_NAME" "$CUTSCENE_FRAME" "$BG_LAYER_SET" "${A_VAR[natsuki]:-}" "$BG" >> "$TRACE_CUTSCENE"
+    if [[ ${CUTSCENE_NAME:-} == sample && ${BG_LAYER_SET:-0} == 1 ]]; then
+        printf '%s' "$BG_LAYER" > "${TRACE_CUTSCENE}_layer_${level}"
+    fi
 ''')
 with tempfile.TemporaryDirectory() as folder:
     tmp = Path(folder); art = tmp / 'assets'
@@ -24,7 +27,7 @@ with tempfile.TemporaryDirectory() as folder:
     (art / 'bgs').mkdir()
     (art / 'sprites').symlink_to(root / 'sprites', target_is_directory=True)
     for frame, color in [(1, '200;40;20'), (2, '30;180;60'), (3, '20;30;220')]:
-        (art / 'cutscenes' / 'sample' / f'{frame}.ans').write_text(f'\x1b[38;2;{color}m⣿⣿⣿\n')
+        (art / 'cutscenes' / 'sample' / f'{frame}.ans').write_text(f'\x1b[38;2;{color}m\x1b[48;2;5;100;150m⣿⣿⣿\n')
     shutil.copy(art / 'cutscenes/sample/1.ans', art / 'bgs/room.ans')
     scene = tmp / 'scene.txt'
     scene.write_text('cast natsuki\ncutscene sample\ntext On frame one.\ncutscene progress\ntext On frame two.\ncutscene progress\ntext On frame three.\ncutscene progress\nbg room\ncutscene progress\ntext Done.\n')
@@ -56,6 +59,17 @@ with tempfile.TemporaryDirectory() as folder:
         fade = [x for x in frames if x[0] == '2' and x[1] == 'sample']
         assert [x[3] for x in fade] == ['1'] * 5 + ['0'], fade
         assert all(x[4] == '' for x in fade), fade
+        # Compare every actual cutscene fade layer to the title screen's real
+        # _paint_art, including independent foreground and background colors.
+        title = (scripts / 'title.sh').read_text()
+        paint_art = title[title.index('_paint_art() {'):title.index('\n_paint_all() {')]
+        for level in ('0.25', '0.45', '0.65', '0.82', '1'):
+            cmd = 'here=$1; COLS=60; ROWS=20; TITLE_ART=$2; ' + paint_art + '\n_paint_art "$3" "$2"'
+            expected = subprocess.check_output(['bash', '-c', cmd, 'test', str(scripts),
+                                                str(art / 'cutscenes/sample/1.ans'), level])
+            expected = expected.replace(b'\x1e', b'').replace(b'\r', b'').replace(b'\n', b'')
+            actual = Path(str(trace) + '_layer_' + level).read_bytes()
+            assert actual == expected, (level, actual, expected)
         for line, frame in [('4', '2'), ('6', '3')]:
             draws = [x for x in frames if x[0] == line]
             assert len(draws) == 1 and draws[0][2:4] == [frame, '0'], draws
