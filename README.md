@@ -164,7 +164,8 @@ speech. To change several poses at once, use a line such as
 `next FILE` hands off to another scene. `cutscene NAME` clears the cast and
 fades in `cutscenes/NAME/1.ans`; each `cutscene progress` crossfades to the
 next numbered frame over about 0.25 seconds, plus rendering time. Dialogue
-continues over the art.
+continues over the art. `cutscene end` fades back to the background from before
+the cutscene, or to a `bg NAME` queued during it, with the cast cleared.
 
 Music tracks are addressed by number: `playmusic 1.02` resolves the corresponding
 file in `music/`. `stopmusic` cuts immediately; `fadeoutmusic` fades to silence

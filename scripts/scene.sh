@@ -92,9 +92,10 @@ if [[ -n ${VERBS:-} ]]; then
 scene.sh vocabulary -- a scene file is one directive per line
 (# starts a comment, blank lines are ignored)
 
-  bg NAME                 background, or `bg none`
+  bg NAME                 background, or `bg none`; during a cutscene, queue it
   cutscene NAME           clear the cast and fade in cutscenes/NAME/1.ans
   cutscene progress       crossfade to the next frame over about 0.25 seconds
+  cutscene end            fade to the previous or queued background
   cast CHAR ...           who is on screen, left to right.  Positions follow
                           the count, the way DDLC does it:
                             1 -> centre   2 -> left, right
@@ -200,7 +201,7 @@ fi
 # at most one of each.  A_POS is her *target* left-edge fraction, S_POS the
 # value the current animation started from; the tween walks between them.
 BG=""
-CUTSCENE_NAME="" CUTSCENE_FRAME=0
+CUTSCENE_NAME="" CUTSCENE_FRAME=0 CUTSCENE_RETURN_BG="" BG_CLEAR_NEXT=0
 BG_FROM=""          # the background being faded out from, if any
 BG_LAYER=""         # the exact bytes draw() should use for the stage
 BG_LAYER_SET=0      # ...and whether that empty string means "blank stage".
@@ -416,6 +417,9 @@ draw() {
     # The background art often sets only a foreground colour. Start from the
     # terminal defaults so the last dialogue frame's fill cannot tint the stage.
     local frame=$'\e[0m'
+    # On cutscene exit, wipe the full stage in this same frame so small
+    # backgrounds cannot leave parts of the previous cutscene around them.
+    if (( BG_CLEAR_NEXT )); then frame+=$(_clear_stage); BG_CLEAR_NEXT=0; fi
     # Cutscene art can be smaller than the terminal. Clear the whole stage so
     # the previous room or frame cannot remain visible around its edges.
     [[ -n $CUTSCENE_NAME ]] && frame+=$(_cutscene_clear_stage)
@@ -723,10 +727,19 @@ layout_for() {   # layout_for N i -> position of the i-th of N
 
 # ---- verbs -----------------------------------------------------------------
 v_bg() {
-    # An explicit room change ends the active cutscene, even if art is missing.
-    CUTSCENE_NAME="" CUTSCENE_FRAME=0
-    if [[ ${1:-} == none ]]; then BG=""; return 0; fi
     [[ -n ${1:-} ]] || die "bg wants a name"
+    # While a cutscene is displayed, stage the next room behind it; the
+    # visible frame stays in place until `cutscene end` reveals that room.
+    if [[ -n $CUTSCENE_NAME ]]; then
+        if [[ $1 == none ]]; then CUTSCENE_RETURN_BG=""; return 0; fi
+        if ddlc_resolve_bg "$1"; then
+            CUTSCENE_RETURN_BG=$REPLY
+        else
+            warn "no such background: $1 -- keeping the cutscene's return background"
+        fi
+        return 0
+    fi
+    if [[ $1 == none ]]; then BG=""; return 0; fi
     if ! ddlc_resolve_bg "$1"; then
         # Missing art should not end the scene: a script is written before every
         # last file exists.  Say so once and carry on with a blank stage.
@@ -755,42 +768,60 @@ v_bg() {
     draw
 }
 
+# Blend the current cutscene with a destination image without going through
+# black. A missing destination means the original stage had no background.
+# Save replay and capture mode reconstruct state without playing the animation.
+_cutscene_crossfade() {
+    local from=$1 to=${2:-} blend_ms=$3 plan layer start elapsed remaining level thousandths
+    (( WAIT && ! FASTFORWARD )) && [[ -t 1 ]] || return 0
+    plan=${_plan}.cutsceneplan
+    : > "$plan"
+    if [[ -z $to ]]; then to=${_plan}.cutsceneblank; : > "$to"; fi
+    start=$(now_ms)
+    while :; do
+        elapsed=$(( $(now_ms) - start ))
+        (( elapsed >= blend_ms )) && break
+        thousandths=$(( elapsed * 1000 / blend_ms ))
+        (( thousandths < 250 )) && thousandths=250
+        printf -v level '0.%03d' "$thousandths"
+        layer=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
+            -v CUTSCENE_BLEND="$level" -f "$here/lib/render.awk" "$plan" "$from" "$to" | tr -d "\036\r\n")
+        BG_LAYER=$layer BG_LAYER_SET=1
+        draw
+        remaining=$(( blend_ms - ($(now_ms) - start) ))
+        if (( remaining > 0 )); then
+            (( remaining > 40 )) && remaining=40
+            sleep "0.$(printf '%03d' "$remaining")"
+        fi
+    done
+    BG_LAYER="" BG_LAYER_SET=0
+    rm -f "$plan" "${_plan}.cutsceneblank"
+}
+
 # A cutscene is a numbered full-stage image sequence; text and character
 # directives continue to use the ordinary stage and dialogue renderer.
 v_cutscene() {
-    local arg=${1:-} file next level plan layer start elapsed remaining blend_ms=250
-    [[ -n $arg ]] || { warn 'cutscene: expected a name or progress'; return 0; }
+    local arg=${1:-} file next level plan layer
+    [[ -n $arg ]] || { warn 'cutscene: expected a name, progress, or end'; return 0; }
+    if [[ $arg == end ]]; then
+        [[ -n $CUTSCENE_NAME ]] || { warn 'cutscene end: no active cutscene'; return 0; }
+        clear_cast
+        file=$CUTSCENE_RETURN_BG
+        if [[ -n $file && ! -r $file ]]; then
+            warn "cutscene end: background '$file' is missing -- fading to an empty stage"
+            file=""
+        fi
+        _cutscene_crossfade "$BG" "$file" "$BG_FADE_MS"
+        BG=$file CUTSCENE_NAME="" CUTSCENE_FRAME=0 CUTSCENE_RETURN_BG="" BG_CLEAR_NEXT=1
+        draw
+        return 0
+    fi
     if [[ $arg == progress ]]; then
         [[ -n $CUTSCENE_NAME ]] || { warn 'cutscene progress: no active cutscene'; return 0; }
         next=$((CUTSCENE_FRAME + 1))
         file=$DDLC_ROOT/cutscenes/$CUTSCENE_NAME/$next.ans
         [[ -r $file ]] || { warn "cutscene: missing frame $CUTSCENE_NAME/$next.ans -- keeping the current frame"; return 0; }
-        # Blend both images in the same cells (rather than fading through
-        # black). Timing is wall-clock based so slow renders do not multiply
-        # the duration. Replay and noninteractive captures land immediately.
-        if (( WAIT && ! FASTFORWARD )) && [[ -t 1 ]]; then
-            plan=${_plan}.cutsceneplan
-            : > "$plan"
-            start=$(now_ms)
-            while :; do
-                elapsed=$(( $(now_ms) - start ))
-                (( elapsed >= blend_ms )) && break
-                local thousandths=$(( elapsed * 1000 / blend_ms ))
-                (( thousandths < 250 )) && thousandths=250
-                printf -v level '0.%03d' "$thousandths"
-                layer=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
-                    -v CUTSCENE_BLEND="$level" -f "$here/lib/render.awk" "$plan" "$BG" "$file" | tr -d "\036\r\n")
-                BG_LAYER=$layer BG_LAYER_SET=1
-                draw
-                remaining=$(( blend_ms - ($(now_ms) - start) ))
-                if (( remaining > 0 )); then
-                    (( remaining > 40 )) && remaining=40
-                    sleep "0.$(printf '%03d' "$remaining")"
-                fi
-            done
-            BG_LAYER="" BG_LAYER_SET=0
-            rm -f "$plan"
-        fi
+        _cutscene_crossfade "$BG" "$file" 250
         CUTSCENE_FRAME=$next
         BG=$file
         draw
@@ -803,6 +834,9 @@ v_cutscene() {
         warn "cutscene: missing frame $arg/1.ans -- keeping the current background"
         return 0
     fi
+    # Starting another cutscene while one is already active retains the room
+    # underneath rather than treating the old cutscene as a background.
+    [[ -n $CUTSCENE_NAME ]] || CUTSCENE_RETURN_BG=$BG
     CUTSCENE_NAME=$arg CUTSCENE_FRAME=1 BG=$file
     # Same fade-in levels and cadence as the title intro. The frame remains a
     # normal background afterwards, including during saves, dialogue and casts.
@@ -2476,7 +2510,7 @@ v_scale() {
     BASE_SCALE[$REPLY]=$sc
 }
 
-v_clear() { clear_cast; BG=""; CUTSCENE_NAME=""; CUTSCENE_FRAME=0; D_WHO=""; D_TEXT=""; D_SHOWN=0; D_SHOWN_NEXT=0; printf '%s[H%s[2J' "$ESC" "$ESC"; }
+v_clear() { clear_cast; BG=""; CUTSCENE_NAME=""; CUTSCENE_FRAME=0; CUTSCENE_RETURN_BG=""; D_WHO=""; D_TEXT=""; D_SHOWN=0; D_SHOWN_NEXT=0; printf '%s[H%s[2J' "$ESC" "$ESC"; }
 v_allhide() { clear_cast; }
 
 # ---- dialogue box ----------------------------------------------------------
@@ -2822,7 +2856,7 @@ _dialogue_frame() {
 _plan=$(mktemp "${TMPDIR:-/tmp}/ddlc-scene.XXXXXX") || die "cannot create a temp file"
 cleanup() {
     if (( MUSIC_TRANSFER )); then music_sfx_quit; else music_quit; fi
-    rm -f "$_plan" "$_plan.bg" "$_plan.bg.key" "$_plan.bgplan"
+    rm -f "$_plan" "$_plan.bg" "$_plan.bg.key" "$_plan.bgplan" "$_plan.cutsceneplan" "$_plan.cutsceneblank"
     _tty_restore
     printf '%s[0m%s[?25h' "$ESC" "$ESC"
     tput cnorm 2>/dev/null || true

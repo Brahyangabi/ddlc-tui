@@ -42,12 +42,18 @@ Put numbered frames in `cutscenes/NAME/1.ans`, `2.ans`, and so on:
     text ...
     cutscene progress
     natsuki: Dialogue continues over the new frame.
+    bg clubroom
+    cutscene end
 
 Starting a cutscene clears the cast like `cast none` and fades in frame 1.
 `cutscene progress` crossfades the current and next frame over about 0.25
-seconds plus rendering time. Dialogue and staging work normally on top. A `bg` or `clear` ends the cutscene;
-missing frames warn and leave the current image in place. Saves replay the
-frame changes to reconstruct the current image.
+seconds plus rendering time. Dialogue and staging work normally on top.
+`cutscene end` clears the cast and fades to the background from before the
+cutscene. A `bg NAME` inside the cutscene queues that background instead, without
+changing the visible frame; `bg none` queues an empty stage. `clear` ends the
+cutscene and clears the stage immediately. Missing art warns and leaves the
+current image or queued background in place. Saves replay the frame and queued
+background changes to reconstruct the current image.
 
 ## Music
 
