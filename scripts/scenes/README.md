@@ -34,6 +34,12 @@ You should not need `scale` at all: layout measures the *ink* in each `.ans`
 `scripts/appear.sh --scale` and the scene directive `scale CHAR N` remain
 available for art that is exported at the wrong size.
 
+## Scene and background transitions
+
+`bg NAME` crossfades from the previous background into the new one, keeping the
+cast and dialogue in place. `next FILE` fades the whole current scene to black,
+then fades in the next scene. Save replay and `--no-wait` skip animations.
+
 ## Cutscenes
 
 Put numbered frames in `cutscenes/NAME/1.ans`, `2.ans`, and so on:

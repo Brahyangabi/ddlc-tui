@@ -213,6 +213,9 @@ fi
 # at most one of each.  A_POS is her *target* left-edge fraction, S_POS the
 # value the current animation started from; the tween walks between them.
 BG=""
+# Set only by an actual scene/load handoff, never by a fresh start or replay.
+SCENE_FADE_IN=${_DDLC_SCENE_FADE_IN:-0}
+unset _DDLC_SCENE_FADE_IN
 CUTSCENE_NAME="" CUTSCENE_FRAME=0 CUTSCENE_RETURN_BG="" BG_CLEAR_NEXT=0
 BG_FROM=""          # the background being faded out from, if any
 BG_LAYER=""         # the exact bytes draw() should use for the stage
@@ -473,7 +476,13 @@ draw() {
     # repaints every row of itself, so anything drawn before it is wiped.
     frame+=$(_buttons_frame)
     frame+=$(_choice_paint)
-    printf '%s\033[0m' "$frame"
+    if (( SCENE_FADE_IN && WAIT )) && [[ -t 1 ]]; then
+        SCENE_FADE_IN=0
+        printf '%s\033[0m' "$frame" > "${_plan}.scene-frame"
+        _scene_fade_in "${_plan}.scene-frame"
+    else
+        printf '%s\033[0m' "$frame"
+    fi
 }
 
 # A blank stage, as a frame: every row cleared, each with its own cursor move.
@@ -497,114 +506,36 @@ _cutscene_clear_stage() {
     printf '%s\033[0m' "$out"
 }
 
-# Cross-fade the stage into a new background.  The old art is rendered as it is;
-# the new one is mixed in as a colour overlay, so cells carry on darkening into
-# the new picture instead of one image being swapped for another.  Done in one
-# pass here rather than in draw(), because it is a transition, not a state.
-_bg_fade() {
-    (( FASTFORWARD )) && return 1
-    local to=$1 plan=$_plan.fadeplan a layer t0 now half_ms
-    [[ -n $BG && $to != "$BG" ]] || return 1
-
-    # A cross-dissolve, done as two halves through black: the old room darkens
-    # out, then the new one lights up.  The renderer can dim a background
-    # towards black by a factor, which is exactly a fade; it cannot blend two
-    # pictures, and an overlap would look like a doubled image anyway.  Going
-    # through black is what DDLC does and it is what the terminal can show.
-    #
-    # Each half runs on a clock rather than a frame count.  A frame is a full
-    # re-render, which on a wide terminal costs more than a sleep does, so a
-    # fixed number of frames with a fixed sleep turns 0.7s of fade into two
-    # seconds of drifting.  Instead the mix is derived from the elapsed time:
-    # whatever frames fit in the budget are the frames you get.
-    half_ms=$(( BG_FADE_MS / 2 ))
-
-    # ---- the old room, out ----------------------------------------------
-    t0=$(now_ms)
-    while :; do
-        now=$(now_ms); local left=$(( half_ms - (now - t0) ))
-        (( left <= 0 )) && break
-        a=$(awk -v l="$left" -v n="$half_ms" 'BEGIN{printf "%.4f", l / n}')
-        printf 'bg 1 %s %s\n' "$BG" "$a" > "$plan"
-        layer=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
-            -f "$here/lib/render.awk" "$plan" "$BG" 2>/dev/null | tr -d "\036\r\n")
-        BG_LAYER=$layer; BG_LAYER_SET=1
-        draw
-    done
-
-    # the moment between: black, and the cache for the old room no longer holds
-    BG_LAYER=""; BG_LAYER_SET=1
-    draw
-
-    # ---- the new room, in ------------------------------------------------
-    # The render of the incoming art is charged to the second half's budget:
-    # it is a full pass over the picture, and paying for it on top of the fade
-    # is what made the whole thing run long.
-    t0=$(now_ms)
-    _bg_render_for "$to"
-    while :; do
-        now=$(now_ms); local left=$(( half_ms - (now - t0) ))
-        (( left <= 0 )) && break
-        a=$(awk -v l="$left" -v n="$half_ms" 'BEGIN{printf "%.4f", 1 - l / n}')
-        printf 'bg 1 %s %s\n' "$to" "$a" > "$plan"
-        layer=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
-            -f "$here/lib/render.awk" "$plan" "$to" 2>/dev/null | tr -d "\036\r\n")
-        BG_LAYER=$layer; BG_LAYER_SET=1
-        draw
-    done
-    BG_LAYER=""; BG_LAYER_SET=0
-    rm -f "$plan"
-    return 0
-}
-
-# Render a background into the cache without making it the current one.  The
-# cache is keyed on $BG, so this borrows it.
-_bg_render_for() {
-    local keep=$BG
-    BG=$1
-    _bg_render
-    BG=$keep
-}
-
-# Fade the stage out where there is nothing to fade *to* -- the next room has no
-# art yet.  Same mix as a cross-fade, run to zero: the picture darkens and is
-# gone, so a missing background reads as a fade rather than a hole.
-_bg_fade_out() {
-    (( FASTFORWARD )) && return 0
-    local plan=${_plan}.fadeoutplan a layer t0 now left
-    [[ -n $BG ]] || return 0
-    t0=$(now_ms)
-    while :; do
-        now=$(now_ms); left=$(( BG_FADE_MS - (now - t0) ))
-        (( left <= 0 )) && break
-        a=$(awk -v l="$left" -v n="$BG_FADE_MS" 'BEGIN{printf "%.4f", l / n}')
-        printf 'bg 1 %s %s\n' "$BG" "$a" > "$plan"
-        layer=$(LC_ALL=C awk -v PLAN="$plan" -v TCOLS="$COLS" -v TROWS="$ROWS" \
-            -f "$here/lib/render.awk" "$plan" "$BG" 2>/dev/null | tr -d "\036\r\n")
-        BG_LAYER=$layer; BG_LAYER_SET=1
-        draw
-    done
-    BG_LAYER=""; BG_LAYER_SET=0
-    rm -f "$plan"
-}
-
-# Fade the whole stage (background and cast) through black, repaint, fade back.
-# Used between scenes, where a cross-fade would read as "she walked into a
-# different room" rather than "the scene changed".
-_scene_fade() {
-    local frames=$FRAMES i t
-    (( frames > 0 )) || frames=1
-    if (( ! WAIT )) || [[ ! -t 1 ]]; then
-        BG_LAYER=""
-        return 0
+# Fade the *composed* frame, not merely the background. The frame includes
+# cast, choice overlays and the dialogue UI, so the whole screen dims together.
+_scene_fade_levels() {
+    local file=$1 direction=$2 level delay
+    delay=$(awk -v ms="$SCENE_FADE_MS" 'BEGIN { printf "%.3f", ms / 10000 }')
+    if [[ $direction == out ]]; then
+        set -- 0.8 0.6 0.4 0.2 0
+    else
+        set -- 0.2 0.4 0.6 0.8 1
     fi
-    for (( i = 1; i <= frames; i++ )); do
-        t=$(awk -v i="$i" -v n="$frames" 'BEGIN{printf "%.6f", i / n}')
-        # the cast goes with it: this is a blackout, not a background change
-        printf '\e[0m\e[48;2;0;0;0m'
-        (( i < frames )) && sleep "$(awk -v ms="$SCENE_FADE_MS" -v n="$frames" \
-            'BEGIN{printf "%.3f", ms / 1000 / n}')"
+    for level in "$@"; do
+        if [[ $level == 1 ]]; then
+            cat "$file"
+        else
+            LC_ALL=C awk -v LEVEL="$level" -f "$here/lib/fade-frame.awk" "$file"
+        fi
+        sleep "$delay"
     done
+}
+
+_scene_fade() {
+    (( WAIT && ! FASTFORWARD )) && [[ -t 1 ]] || return 0
+    draw > "${_plan}.scene-frame"
+    _scene_fade_levels "${_plan}.scene-frame" out
+    printf '%s' "$(_cutscene_clear_stage)"
+}
+
+_scene_fade_in() {
+    _scene_fade_levels "$1" in
+    rm -f "$1"
 }
 
 # ---- timing ----------------------------------------------------------------
@@ -752,7 +683,12 @@ v_bg() {
         fi
         return 0
     fi
-    if [[ $1 == none ]]; then BG=""; return 0; fi
+    if [[ $1 == none ]]; then
+        if [[ -n $BG ]]; then _cutscene_crossfade "$BG" "" "$BG_FADE_MS"; fi
+        BG="" BG_CLEAR_NEXT=1
+        draw
+        return 0
+    fi
     if ! ddlc_resolve_bg "$1"; then
         # Missing art should not end the scene: a script is written before every
         # last file exists.  Say so once and carry on with a blank stage.
@@ -760,9 +696,9 @@ v_bg() {
         # still fade the old art out: the script asked for a change of place,
         # and an empty stage arriving with a snap reads as a bug
         if [[ -n $BG ]] && (( WAIT )) && [[ -t 1 ]]; then
-            _bg_fade_out
+            _cutscene_crossfade "$BG" "" "$BG_FADE_MS"
         fi
-        BG=""
+        BG="" BG_CLEAR_NEXT=1
         draw
         return 0
     fi
@@ -771,8 +707,8 @@ v_bg() {
     # the screen can be animated.  With --no-wait (or no tty) it is just a swap:
     # nothing is watching, and a fade there only costs time.
     if [[ -n $BG && $to != "$BG" ]] && (( WAIT )) && [[ -t 1 ]]; then
-        _bg_fade "$to" && BG=$to
-        [[ $BG == "$to" ]] || BG=$to
+        _cutscene_crossfade "$BG" "$to" "$BG_FADE_MS"
+        BG=$to BG_CLEAR_NEXT=1
         BG_FROM=""
         draw
         return 0
@@ -1573,6 +1509,7 @@ _handle_load() {
     printf '%s' "$(_prompt_erase)"
     draw
     _scene_fade
+    if (( WAIT )) && [[ -t 1 ]]; then export _DDLC_SCENE_FADE_IN=1; fi
     cleanup
     trap - EXIT
     set -- --fps "$FPS" --frames "$FRAMES" --move-ms "$MOVE_MS" \
@@ -1895,6 +1832,8 @@ show_line() {
         esac
         MOTION=""
     fi
+    # A text-only destination may not have drawn a stage before typing.
+    if (( SCENE_FADE_IN )); then draw; fi
     _typewriter "$1" "$2"
     draw_dialogue "$1" "$2"
     _wait_key
@@ -2872,7 +2811,7 @@ _dialogue_frame() {
 _plan=$(mktemp "${TMPDIR:-/tmp}/ddlc-scene.XXXXXX") || die "cannot create a temp file"
 cleanup() {
     if (( MUSIC_TRANSFER )); then music_sfx_quit; else music_quit; fi
-    rm -f "$_plan" "$_plan.bg" "$_plan.bg.key" "$_plan.bgplan" "$_plan.cutsceneplan" "$_plan.cutsceneblank"
+    rm -f "$_plan" "$_plan.bg" "$_plan.bg.key" "$_plan.bgplan" "$_plan.cutsceneplan" "$_plan.cutsceneblank" "$_plan.scene-frame"
     _tty_restore
     printf '%s[0m%s[?25h' "$ESC" "$ESC"
     tput cnorm 2>/dev/null || true
@@ -2889,7 +2828,11 @@ trap cleanup EXIT
 
 if [[ -t 1 ]]; then
     printf '%s[?25l' "$ESC"
-    printf '%s[H%s[2J' "$ESC" "$ESC"
+    if (( SCENE_FADE_IN )); then
+        printf '%s' "$(_cutscene_clear_stage)"
+    else
+        printf '%s[H%s[2J' "$ESC" "$ESC"
+    fi
 fi
 
 # ---- run -------------------------------------------------------------------
@@ -3116,13 +3059,12 @@ _scene_popup_flush
 _choice_flush
 
 # ---- hand over to the next scene ------------------------------------------
-# `next FILE` at the end of a scene is where it continues.  Blink out through
-# black, wipe the screen and start the next file fresh, so the handover reads as
-# a cut between scenes rather than a background change within one.
+# `next FILE` fades the complete scene to black; the new process fades its
+# first visible frame back in, without restarting a continued music track.
 if [[ -n $SCENE_NEXT ]]; then
     [[ -r $SCENE_NEXT ]] || SCENE_NEXT=$here/scenes/$SCENE_NEXT
     _scene_fade
-    if [[ -t 1 ]]; then printf '%s[H%s[2J' "$ESC" "$ESC"; fi
+    if (( WAIT )) && [[ -t 1 ]]; then export _DDLC_SCENE_FADE_IN=1; fi
     # Keep the same mpv process and socket through exec: no restart, seek or
     # fade. Normal cleanup still runs when there is no live track to transfer.
     if (( CONTINUE_MUSIC )) && [[ -n $MUSIC_NOW && -n $MUSIC_PID && -S $MUSIC_SOCK ]] && kill -0 "$MUSIC_PID" 2>/dev/null; then

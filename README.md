@@ -162,7 +162,8 @@ second. `hide`/`unhide` affect visibility; `veil`/`unveil` affect the displayed
 name. A pose can be set before a character appears or on the same line as
 speech. To change several poses at once, use a line such as
 `natsuki pose y18 monika pose mon7`; the scene redraws after both changes.
-`next FILE` hands off to another scene. `cutscene NAME` clears the cast and
+`next FILE` fades the scene to black and fades in the next scene. Changing
+backgrounds crossfades between them. `cutscene NAME` clears the cast and
 fades in `cutscenes/NAME/1.ans`; each `cutscene progress` crossfades to the
 next numbered frame over about 0.25 seconds, plus rendering time. Dialogue
 continues over the art. `cutscene end` fades back to the background from before

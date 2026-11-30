@@ -104,6 +104,7 @@ with tempfile.TemporaryDirectory() as folder:
         deadline = time.monotonic() + 10
         while raw.count(b'Who should I show my poem to first?') <= count and time.monotonic() < deadline: pump(.1)
         assert raw.count(b'Who should I show my poem to first?') > count, 'load did not restore choices'
+        pump(1.5)  # allow the restored scene's fade-in to finish
         assert not any(selected(x) for x in ('Sayori','Natsuki','Yuri','Monika'))
         send(b'\x1b[A'); assert selected('Monika')
         send(b'\x1b[A'); assert selected('Yuri')
