@@ -65,8 +65,10 @@ Put a question and its options on consecutive `choice` lines:
     choice Yuri=yuri-poem1-natsukiver.txt
     choice Monika=monika-poem1-natsukiver.txt
 
-The question appears in the dialogue box. Choices start unfocused; press Up to
-enter them, Up/Down to move, and Space/Enter to open the selected scene. Down
+The question appears in the dialogue box. The centered choices have a fixed
+width, reduced only when necessary to fit a narrow dialogue box. Choices start
+unfocused; press Up to enter them, Up/Down to move, and Space/Enter to open the
+selected scene. Down
 from the last choice enters Save/Load/Settings; Up from the buttons returns to
 the choices. Escape stops selecting without choosing. A missing destination
 warns and leaves the choices open. Saving here returns to the complete choice

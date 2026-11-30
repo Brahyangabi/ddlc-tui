@@ -79,8 +79,8 @@ with tempfile.TemporaryDirectory() as folder:
         for label,(r,c) in zip(('Sayori','Natsuki','Yuri','Monika'),positions):
             assert cells[r][c][1:] == [(0,0,0),(255,182,215)], (label,cells[r][c])
             pink=[i for i,x in enumerate(cells[r]) if x[2] == (255,182,215)]
-            assert len(pink)==48 and pink[0]==16 and pink[-1]==63, (label,pink)
-            assert abs((c+(len(label)-1)/2)-39.5)<=.5
+            assert len(pink)==30 and pink[0]==25 and pink[-1]==54, (label,pink)
+            assert abs((c+(len(label)-1)/2)-(pink[0]+pink[-1])/2)<=.5
         send(b'\n'); assert not any(selected(x) for x in ('Sayori','Natsuki','Yuri','Monika'))
         send(b'\x1b[A'); assert selected('Monika')
         send(b'\x1b[A'); assert selected('Yuri')
@@ -117,6 +117,15 @@ with tempfile.TemporaryDirectory() as folder:
             try: os.kill(pid,9); os.waitpid(pid,0)
             except ProcessLookupError: pass
         os.close(fd)
+    # Oversized labels are clipped within a compact box on narrow terminals.
+    long_scene = tmp / 'long-choice.txt'
+    long_scene.write_text('choice text: Pick one\nchoice A really extraordinarily long option name=missing.txt\n')
+    out = subprocess.check_output([args[0], '--no-wait', '--cols', '24', '--rows', '24', str(long_scene)], env=env)
+    options = re.findall(rb'\x1b\[\d+;\d+H\x1b\[48;2;255;182;215m\x1b\[38;2;0;0;0m([^\x1b]*)', out)
+    assert len(options) == 1 and len(options[0]) == 19 and options[0].startswith(b'  A really '), options
+    out = subprocess.check_output([args[0], '--no-wait', '--cols', '80', '--rows', '24', str(long_scene)], env=env)
+    options = re.findall(rb'\x1b\[\d+;\d+H\x1b\[48;2;255;182;215m\x1b\[38;2;0;0;0m([^\x1b]*)', out)
+    assert len(options) == 1 and len(options[0]) == 30, options
     # Loading anywhere within the group reconstructs the full menu; no choice
     # or subsequent script line is silently selected during capture.
     for line in (1,2,4):
