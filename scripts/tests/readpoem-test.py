@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory() as d:
     try:
         wait(b'BEFORE_POEM'); send(b'\n')
         # 52-column centered sheet, starts at column 15; content inset 3.
-        wait(b'\x1b[4;18H\x1b[48;2;255;255;255m\x1b[38;2;0;0;0mDear Sunshine')
+        wait(b'\x1b[3;18H\x1b[48;2;255;255;255m\x1b[38;2;0;0;0mDear Sunshine')
         assert b'\x1b[1;15H\x1b[48;2;255;255;255m' in raw
         assert b'\x1b[24;15H\x1b[48;2;255;255;255m' in raw
         # Blended intermediate frames, not a cut to white.
