@@ -1,7 +1,7 @@
 bg clubroom
 playmusic 1.04
 choice text: Who should I show my poem to first?
-choice Sayori=sayori-poem1-natsukiver.txt
-choice Natsuki=natsuki-poem1-natsukiver.txt
-choice Yuri=yuri-poem1-natsukiver.txt
-choice Monika=monika-poem1-natsukiver.txt
+choice Sayori=<text I'm definitely most comfortable sharing with Sayori first> <text She's my good friend, after all.> <continuemusic> <next sayori-poem1-natsukiver.txt>
+choice Natsuki=<text I told Natsuki I was interested in her poems yesterday.> <text It's probably only fair if I shared mine with her first.> <continuemusic> <next natsuki-poem1-natsukiver.txt>
+choice Yuri=<Yuri seems the most experienced, so I should start with her.> <text I can trust her opinion to be fair.> <continuemusic> <next yuri-poem1-natsukiver.txt>
+choice Monika=<text I should start with Monika.> <text Yesterday she seemed eager to read my poem, and I want her to know I'm putting in effort.> <continuemusic> <next monika-poem1-natsukiver.txt>
