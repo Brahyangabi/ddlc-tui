@@ -174,6 +174,10 @@ Up enters the choices, and Space or Enter executes the selected commands in orde
 Music tracks are addressed by number: `playmusic 1.02` resolves the corresponding
 file in `music/`. `stopmusic` cuts immediately; `fadeoutmusic` fades to silence
 and stops over 500 ms, or accepts a duration such as `fadeoutmusic 250`.
+Use `playmusic 1.04 variant sayori` for a track in `music/variants/sayori/`.
+`readpoem FILE` shows a poem from `scripts/lib/poems/` using the track named
+on its first line, and restores the previous music afterward. Space or Enter
+closes the page; Up/Down scrolls longer poems.
 Write `continuemusic` before `next FILE` to keep the current track playing
 through that scene transition without restarting it. Changing tracks fades out
 the old one first. Moving a selection uses `select1.ogg`; confirmations use
