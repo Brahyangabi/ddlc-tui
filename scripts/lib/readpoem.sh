@@ -116,8 +116,18 @@ v_readpoem() {
         else music_fade "$MUSIC_FADE"; music_stop
         fi
     fi
-    D_SHOWN_NEXT=$oldshown
-    BG_CLEAR_NEXT=1
-    draw
+    if (( WAIT )) && [[ -t 1 ]]; then
+        # Rebuild the page at its current scroll position; the initial page
+        # snapshot is stale if the reader moved through a longer poem.
+        cat "$stage" > "$page"; _readpoem_paint >> "$page"
+        _readpoem_blend "$page" "$stage"
+        # Restore the same dialogue and stage captured before opening the poem.
+        if (( oldshown )); then _readpoem_blend "$stage" "$oldframe"; fi
+        D_SHOWN_NEXT=$oldshown D_SHOWN=$oldshown
+    else
+        D_SHOWN_NEXT=$oldshown
+        BG_CLEAR_NEXT=1
+        draw
+    fi
     rm -f "$oldframe" "$stage" "$page"
 }

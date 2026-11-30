@@ -35,7 +35,13 @@ with tempfile.TemporaryDirectory() as d:
         send(b'q'); send(b'\x1b'); assert b'AFTER_POEM' not in raw
         for _ in range(10): send(b'\x1b[B',.1)
         wait(b'I want breakfast.')
-        send(b'\n'); wait(b'AFTER_POEM'); send(b'q'); _,status=os.waitpid(pid,0); pid=0
+        raw.clear()
+        send(b'\n'); wait(b'AFTER_POEM')
+        # Both closing halves must emit intermediate blended frames: first
+        # paper-to-stage, then stage-to-dialogue. A straight redraw emits none.
+        assert raw.count(b'\x1b[1;1H\x1b[38;2;') >= 6, 'poem or dialogue snapped back instead of fading'
+        assert b'BEFORE_POEM' in raw, 'the previous dialogue was not restored before the next line'
+        send(b'q'); _,status=os.waitpid(pid,0); pid=0
         assert os.waitstatus_to_exitcode(status)==0
     finally:
         if pid: os.kill(pid,9); os.waitpid(pid,0)

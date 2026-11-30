@@ -95,8 +95,9 @@ following it is the poem (including blank lines between stanzas):
     The way you glow through my blinds in the morning
 
 The reader plays `sfx/pageflip.ogg`, fades the dialogue out and shows the poem
-in black on a white page. Space or Enter finishes reading; Up/Down scrolls when
-the page is too short. The poem music fades out and the previous track is
+in black on a white page. Space or Enter finishes reading, fading the page out
+and the dialogue back in; Up/Down scrolls when the page is too short. The poem
+music fades out and the previous track is
 restored afterwards (or silence, if no music was playing). The previous track
 restarts when restored. Missing poems or music warn without stopping the scene.
 
