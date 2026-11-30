@@ -34,8 +34,8 @@ _readpoem_paint() {
     for ((row=1; row<=ROWS; row++)); do
         out+=$'\e'"[${row};${left}H"$'\e[48;2;255;255;255m'$(_blank "$width")
     done
-    for ((row=4; row<=ROWS; row++)); do
-        idx=$((READPOEM_SCROLL+row-4))
+    for ((row=3; row<=ROWS; row++)); do
+        idx=$((READPOEM_SCROLL+row-3))
         (( idx < ${#READPOEM_WRAPPED[@]} )) || break
         out+=$'\e'"[${row};$((left+3))H"$'\e[48;2;255;255;255m\e[38;2;0;0;0m'"${READPOEM_WRAPPED[idx]}"
     done
@@ -101,7 +101,7 @@ v_readpoem() {
                     up) (( READPOEM_SCROLL > 0 )) && READPOEM_SCROLL=$((READPOEM_SCROLL-1)) ;;
                     down)
                         _box_geom 0; _readpoem_layout "$((BOX_W-6))"
-                        (( READPOEM_SCROLL + ROWS-3 < ${#READPOEM_WRAPPED[@]} )) && READPOEM_SCROLL=$((READPOEM_SCROLL+1)) ;;
+                        (( READPOEM_SCROLL + ROWS-2 < ${#READPOEM_WRAPPED[@]} )) && READPOEM_SCROLL=$((READPOEM_SCROLL+1)) ;;
                     *) continue ;;
                 esac
                 _readpoem_paint
