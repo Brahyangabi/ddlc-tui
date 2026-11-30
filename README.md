@@ -7,9 +7,8 @@ scene-script runtime for dialogue and staging, and `mpv` for music and sound.
 ## Current status
 
 This is **not a complete game**. New Game starts Act 1's opening, clubroom,
-and walk-home scenes, followed by the first poem screen. The poem scene points
-to `fourth-scene-act1.txt`, which has not been added yet. Route selection
-machinery exists, but the story does not yet lead into a complete set of routes;
+and walk-home scenes, followed by the first poem screen and the fourth scene.
+The fourth scene points to fifth-scene routes that have not been added yet;
 Natsuki's route is planned first.
 
 Implemented so far: startup screens and title menu, dialogue with a typewriter,

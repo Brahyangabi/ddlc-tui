@@ -1,0 +1,95 @@
+bg clubroom
+playmusic 1.02
+monika pose 3aa
+cast monika
+monika: Hi again, <mc>!
+monika: Glad to see you didn't run away on us. Hahaha!
+mc: Nah, don't worry.
+mc: This might be a little strange for me, but I at least keep my word.
+cast none
+text Well, I'm back at the Literature Club.
+text I was the last to come in, so everyone else is already hanging out.
+yuri pose yuri2 natsuki pose q322 monika pose nikaa14 sayori pose sayy38
+hide sayori natsuki
+cast sayori yuri natsuki
+yuri: Thanks for keeping your promise, <mc>.
+yuri: I hope this isn't too overwhelming of a commitment for you.
+yuri pose ybashfulsmile3: Making you dive headfirst into literature when you're not accustomed to it...
+unhide natsuki
+natsuki: Oh, come on! Like he deserves any slack.
+natsuki: Sayori told me you didn't even want to join any clubs this year.
+natsuki: And last year, too!
+natsuki: I don't know if you just plan to come here and hang out, or what...
+natsuki: But if you don't take us seriously, then you won't see the end of it.
+intrude monika
+monika: Natsuki, you certainly have a big mouth for someone who keeps her manga collection in the clubroom.
+natsuki pose n4o2: M-M-M...!!
+stopintrude monika
+text Natsuki finds herself stuck between saying "Monika" and "Manga".
+natsuki pose schools jump: Manga is literature!!
+cast yuri
+text Swiftly defeated, Natsuki plops back into her seat.
+unhide sayori
+cast sayori yuri
+sayori: Don't worry, guys~
+sayori: <mc> always gives it his best as long as he's having fun.
+sayori: He helps me with busywork without me even asking.
+sayori: Like cooking, cleaning my room...
+yuri pose yurispeedmeme: How dependable...
+mc: Sayori, that's because your room is so messy it's distracting.
+mc: And you almost set your house on fire once.
+sayori pose 3a: Is that so... Ehehe...
+yuri pose y1s3: You two are really good friends, aren't you?
+yuri: I might be a little jealous...
+sayori pose say1: How come? You and <mc> can become good friends too!
+yuri pose yslookaway: U-Um...
+mc: S-Sayori—
+sayori: Hmm?
+mc: ...
+text As usual, Sayori seems oblivious to the weird situation she just put me into.
+sayori pose ori24: Oh, oh! Yuri even brought you something today, you know~
+yuri pose y3n3: W-Wait! Sayori...
+mc: Eh? Me?
+yuri pose yo3: Um... Not really...
+sayori pose ori18: Don't be shy~
+yuri: It's really nothing...
+mc: What is it?
+yuri pose ysshy1: N-Never mind!
+yuri: Sayori made it sound like a big deal when it's really not...
+yuri: Uuuuh, what do I do...
+sayori pose say7: Eh? I'm sorry, Yuri, I wasn't thinking...
+cast yuri
+text I guess that means it's up to me to rescue this situation...
+mc: Hey, don't worry about it.
+mc: First of all, I wasn't expecting anything in the first place.
+mc: So any nice gesture from you is a pleasant surprise.
+mc: It'll make me happy no matter what.
+yuri pose y3v3: I-Is that so...
+mc: Yeah. I won't make it a big deal if you don't want it to be.
+yuri: Alright...
+yuri pose yuri2: Well, here.
+text Yuri reaches into her bag and pulls out a book.
+yuri: I didn't want you to feel left out...
+yuri: So I picked out a book that I thought you might enjoy.
+yuri: It's a short read, so it should keep your attention, even if you don't usually read.
+yuri: And we could, you know...
+yuri pose yurifull1: Discuss it...if you wanted...
+text Th-This is...
+text How is this girl accidentally being so cute?
+text She even picked out a book she thinks I'll like, despite me not reading much...
+mc: Yuri, thank you! I'll definitely read this!
+text I enthusiastically take the book.
+yuri pose yurispeedmeme: Phew...
+yuri pose y2hand: Well, you can read it at your own pace.
+yuri: I look forward to hearing what you think.
+cast none
+text Now that everyone's settled in, I expected Monika to kick off some scheduled activities for the club.
+text But that doesn't seem to be the case.
+text Sayori and Monika are having a cheery conversation in the corner.
+text Yuri's face is already buried in a book.
+text I can't help but notice her intense expression, like she was waiting for this chance.
+text Meanwhile, Natsuki is rummaging around in the closet.
+continuemusic
+route natsuki fifth-scene-natsuki-act1.txt
+route sayori fifth-scene-sayori-act1.txt
+route yuri fifth-scene-yuri-act1.txt

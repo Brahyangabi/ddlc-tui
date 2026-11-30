@@ -121,7 +121,8 @@ you want when capturing frames.
 `scripts/title.sh` is a program, not a scene: it draws the title art, runs the
 menu, asks for the player's name and then starts `first-scene-act1.txt` with
 `--player NAME`. The first scene continues into the clubroom and walk-home
-scenes, then `poem-day1.txt`. Its next file, `fourth-scene-act1.txt`, has not
+scenes, then `poem-day1.txt` and `fourth-scene-act1.txt`. The fourth scene
+selects a fifth-scene route based on the poem winner; those route files have not
 been added yet.
 
 Any `mc: ...` line shows the player's name in the name plate.
