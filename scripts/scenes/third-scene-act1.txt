@@ -1,5 +1,6 @@
 bg residential
 hide sayori natsuki yuri monika
+sayori pose say1 natsuki pose y1 yuri pose yuri2 monika pose mon1
 cast sayori natsuki yuri monika
 text With that, the two of us depart the clubroom and make our way home.
 text The whole way, my mind wanders back and forth between the four girls:
