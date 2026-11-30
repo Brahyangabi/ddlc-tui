@@ -175,6 +175,13 @@ fi
 
 [[ -n $SCENE ]] || die "no scene file given (try --verbs)"
 [[ -r $SCENE ]] || die "cannot read scene: $SCENE"
+[[ $SCENE_START =~ ^[0-9]+$ ]] || die "invalid saved line: $SCENE_START"
+SCENE_START=$((10#$SCENE_START))
+if (( SCENE_START )); then
+    # Count the final line even when the author omitted its trailing newline.
+    _scene_lines=$(awk 'END { print NR }' "$SCENE")
+    (( SCENE_START <= _scene_lines )) || die "saved line $SCENE_START is beyond the end of '$SCENE' ($_scene_lines lines); the scene may have changed since the save"
+fi
 
 # ---- terminal size ---------------------------------------------------------
 if ((COLS == 0)); then
@@ -588,15 +595,19 @@ tween() {
     local dur=${1:-$MOVE_MS} n frames i t e name a p sc t0 step
     if (( FASTFORWARD )); then
         _tween_land
-        # and remember where everyone ended up, so the frame drawn on the
-        # loaded line does not depend on an animation having run
+        # Match the ordinary tween's removal of characters faded off stage;
+        # otherwise a later unhide can resurrect a character who already left.
+        _tween_prune
+        # Replace the replay template, including removals, rather than keeping
+        # stale actors from earlier frames.
         local rn
+        RS_ALPHA=(); RS_POS=(); RS_SCALE=(); RS_VAR=(); RS_HIDDEN=()
         for rn in "${!A_VAR[@]}"; do
-            RS_ALPHA[$rn]=${T_ALPHA[$rn]:-0}
-            RS_POS[$rn]=${T_POS[$rn]:-0}
-            RS_SCALE[$rn]=${T_SCALE[$rn]:-1}
+            RS_ALPHA[$rn]=${A_ALPHA[$rn]:-0}
+            RS_POS[$rn]=${A_POS[$rn]:-0}
+            RS_SCALE[$rn]=${A_SCALE[$rn]:-1}
             RS_VAR[$rn]=${A_VAR[$rn]}
-            [[ -n ${HIDDEN[$rn]:-} ]] && RS_HIDDEN[$rn]=1 || unset 'RS_HIDDEN[$rn]'
+            [[ -n ${HIDDEN[$rn]:-} ]] && RS_HIDDEN[$rn]=1
         done
         return 0
     fi
@@ -621,16 +632,14 @@ tween() {
         (( i < frames )) && _sleep_until $((start + i * t0 * 1000 ))
     done
     _tween_land
-    # Only forget someone who is not coming back.  A hidden character has
-    # art and a place; she is just not drawn.
+    _tween_prune
+}
+
+# Hidden actors stay available for unhide; actors that actually faded out do
+# not. Apply the same rule during live play and fast-forward replay.
+_tween_prune() {
+    local name
     for name in "${!A_ALPHA[@]}"; do
-        A_ALPHA[$name]=${T_ALPHA[$name]:-0}
-        A_POS[$name]=${T_POS[$name]:-0}
-        A_SCALE[$name]=${T_SCALE[$name]:-1}
-        # Only forget someone who is not coming back.  A hidden character has
-        # alpha 0 as well, but she still exists -- `unhide` and `cast` both need
-        # her art, her place and her size.  Dropping A_VAR here is what made a
-        # hidden Sayori vanish from the scene for good.
         if awk -v a="${A_ALPHA[$name]}" 'BEGIN{exit !(a <= 0.001)}' && \
            [[ -z ${HIDDEN[$name]:-} ]]; then
             unset 'A_VAR[$name]' 'A_POS[$name]' 'A_ALPHA[$name]' 'A_SCALE[$name]' \
@@ -1118,6 +1127,9 @@ v_exit() {
     T_SCALE[$name]=${A_SCALE[$name]}
     tween "$MOVE_MS"
     unset 'A_VAR[$name]' 'A_POS[$name]' 'A_ALPHA[$name]' 'A_SCALE[$name]' \
+          'S_POS[$name]' 'S_ALPHA[$name]' 'S_SCALE[$name]' \
+          'T_POS[$name]' 'T_ALPHA[$name]' 'T_SCALE[$name]' \
+          'RS_VAR[$name]' 'RS_POS[$name]' 'RS_ALPHA[$name]' 'RS_SCALE[$name]' 'RS_HIDDEN[$name]' \
           'ENTER_SIDE[$name]' 'ENTER_POS[$name]'
 }
 
