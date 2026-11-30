@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory() as folder:
         (art / 'cutscenes' / 'sample' / f'{frame}.ans').write_text(f'\x1b[38;2;{color}m\x1b[48;2;5;100;150m⣿⣿⣿\n')
     shutil.copy(art / 'cutscenes/sample/1.ans', art / 'bgs/room.ans')
     scene = tmp / 'scene.txt'
-    scene.write_text('cast natsuki\ncutscene sample\ntext On frame one.\ncutscene progress\ntext On frame two.\ncutscene progress\ntext On frame three.\ncutscene progress\nbg room\ncutscene progress\ntext Done.\n')
+    scene.write_text('cast natsuki\ncutscene sample\ntext On frame one.\ncutscene progress\ntext On frame two.\ncutscene progress\ntext On frame three.\ncutscene progress\nbg room\ncutscene progress\ncutscene end\ncutscene progress\ntext Done.\n')
     with tempfile.NamedTemporaryFile(mode='w', dir=scripts, prefix='.cutscene-', suffix='.sh', delete=False) as f:
         f.write(source); program = Path(f.name)
     try:
@@ -93,7 +93,7 @@ with tempfile.TemporaryDirectory() as folder:
         assert b'\x1b[48;2;5;100;150m' in mixed, mixed
         assert not [x for x in frames if x[0] == '8'], 'missing frame must not repaint or advance'
         # Replaying from a save reconstructs frame 2 and advances to 3 exactly
-        # once without a fade; missing frames and progress after bg are safe.
+        # once without a fade; the queued background waits for cutscene end.
         trace.write_text('')
         run = subprocess.run(args + ['--no-wait', '--from-line', '5', str(scene)], env=env,
                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True, timeout=30)

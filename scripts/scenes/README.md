@@ -42,12 +42,35 @@ Put numbered frames in `cutscenes/NAME/1.ans`, `2.ans`, and so on:
     text ...
     cutscene progress
     natsuki: Dialogue continues over the new frame.
+    bg clubroom
+    cutscene end
 
 Starting a cutscene clears the cast like `cast none` and fades in frame 1.
 `cutscene progress` crossfades the current and next frame over about 0.25
-seconds plus rendering time. Dialogue and staging work normally on top. A `bg` or `clear` ends the cutscene;
-missing frames warn and leave the current image in place. Saves replay the
-frame changes to reconstruct the current image.
+seconds plus rendering time. Dialogue and staging work normally on top.
+`cutscene end` clears the cast and fades to the background from before the
+cutscene. A `bg NAME` inside the cutscene queues that background instead, without
+changing the visible frame; `bg none` queues an empty stage. `clear` ends the
+cutscene and clears the stage immediately. Missing art warns and leaves the
+current image or queued background in place. Saves replay the frame and queued
+background changes to reconstruct the current image.
+
+## Choices
+
+Put a question and its options on consecutive `choice` lines:
+
+    choice text: Who should I show my poem to first?
+    choice Sayori=sayori-poem1-natsukiver.txt
+    choice Natsuki=natsuki-poem1-natsukiver.txt
+    choice Yuri=yuri-poem1-natsukiver.txt
+    choice Monika=monika-poem1-natsukiver.txt
+
+The question appears in the dialogue box. Choices start unfocused; press Up to
+enter them, Up/Down to move, and Space/Enter to open the selected scene. Down
+from the last choice enters Save/Load/Settings; Up from the buttons returns to
+the choices. Escape stops selecting without choosing. A missing destination
+warns and leaves the choices open. Saving here returns to the complete choice
+menu on load. Noninteractive capture shows the menu without selecting anything.
 
 ## Music
 
@@ -137,7 +160,8 @@ you want when capturing frames.
 menu, asks for the player's name and then starts `first-scene-act1.txt` with
 `--player NAME`. The first scene continues into the clubroom and walk-home
 scenes, then `poem-day1.txt` and `fourth-scene-act1.txt`. The fourth scene
-selects a fifth-scene route based on the poem winner. Natsuki's route currently
-reaches its first cutscene; the Sayori and Yuri route files are not yet added.
+selects a fifth-scene route based on the poem winner. Natsuki's route reaches
+the poem-sharing choice; the individual poem-sharing scenes and the Sayori
+and Yuri fifth-scene routes are not yet added.
 
 Any `mc: ...` line shows the player's name in the name plate.

@@ -249,7 +249,8 @@ text But I suppose that's a necessary sacrifice in exchange for seeing Natsuki's
 text Or am I more scared of what will happen if I *don't* finish it...?
 mc: Alright, then!
 text I stand up.
-text I return to where I put my stuff and carefully slip the book into my bag.hide monika sayori
+text I return to where I put my stuff and carefully slip the book into my bag.
+hide monika sayori
 monika pose mon1 sayori pose ori17
 cast monika sayori
 unhide monika
