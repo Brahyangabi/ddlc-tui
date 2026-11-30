@@ -44,7 +44,7 @@ try:
     while time.monotonic() < end and b'\x1b[3mtest\x1b[23m end.' not in out:
         if select.select([fd], [], [], .1)[0]:
             out.extend(os.read(fd, 65536))
-    assert b'\x1b[15;9H\x1b[48;2;255;182;215m   \x1b[38;2;255;255;255mA' in out, 'typewriter text is not on the raised row'
+    assert b'\x1b[16;15H\x1b[48;2;255;182;215m   \x1b[38;2;255;255;255mA' in out, 'typewriter text is not on the first text row'
     assert b'\x1b[3mt\x1b[23m' in out, 'partial italic text did not type'
     assert b'\x1b[3mtest\x1b[23m end.' in out, 'completed italic text missing'
     assert b'\x1b[48;2;255;182;215m ' in out, 'pink typewriter background missing'

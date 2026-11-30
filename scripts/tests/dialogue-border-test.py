@@ -62,17 +62,40 @@ with tempfile.TemporaryDirectory() as tmp:
         return cells, colors
 
     # Static frame: exercise the standard and minimum supported widths.
-    for cols, left, right in ((80, 9, 71), (24, 1, 23)):
+    for cols, left, right in ((80, 15, 66), (24, 1, 23)):
         out = subprocess.check_output([str(root / 'scripts/scene.sh'), '--no-wait',
                                        '--cols', str(cols), '--rows', '24', str(scene)], env=env)
         cells, colors = screen(out, cols)
-        assert 'Hello there.' in ''.join(cells[14]), (cols, ''.join(cells[14]))
-        assert 'Hello there.' not in ''.join(cells[15])
+        assert 'Hello there.' in ''.join(cells[15]), (cols, ''.join(cells[15]))
+        assert 'Hello there.' not in ''.join(cells[14])
         row = cells[21]
         assert row[left - 1] == ' ' and row[right - 1] == ' ', (cols, ''.join(row))
         assert colors[21][left - 1] == colors[21][right - 1] == (255, 182, 215)
         assert 'Save  Load  Settings' in ''.join(row), (cols, ''.join(row))
     print('Borderless button strip preserves pink edges at normal and narrow widths')
+
+    # The panel is one row shorter and centered at 65% of a large terminal,
+    # rather than nearly spanning it. The footer stays inside its pink fill.
+    out = subprocess.check_output([str(root / 'scripts/scene.sh'), '--no-wait',
+                                   '--cols', '197', '--rows', '55', str(scene)], env=env)
+    cells, colors = screen(out, 197, 55)
+    pink = (255, 182, 215)
+    panel_rows = [r for r in range(55) if pink in colors[r]]
+    assert panel_rows == list(range(45, 54)), panel_rows
+    painted = [c for c in range(197) if colors[45][c] == pink]
+    assert painted == list(range(34, 162)), painted
+    assert 'Save  Load  Settings' in ''.join(cells[52])
+    assert 'Hello there.' in ''.join(cells[46])
+    print('Shorter, centered dialogue geometry at full game size passed')
+
+    # A typical long story line still fits above the buttons when wrapped.
+    long_scene = pathlib.Path(tmp) / 'long.txt'
+    long_scene.write_text('text ' + 'word ' * 34 + 'FINISH\n')
+    out = subprocess.check_output([str(root / 'scripts/scene.sh'), '--no-wait',
+                                   '--cols', '80', '--rows', '24', str(long_scene)], env=env)
+    cells, _ = screen(out, 80)
+    assert 'FINISH' in ''.join(''.join(row) for row in cells[15:21]), cells
+    assert 'Save  Load  Settings' in ''.join(cells[21])
 
     # Redraw a foreground-only background after dialogue and nameplate fills.
     # Every background frame must start with an SGR reset, not inherit pink or
@@ -94,10 +117,10 @@ with tempfile.TemporaryDirectory() as tmp:
     out = subprocess.check_output([str(root / 'scripts/scene.sh'), '--no-wait',
                                    '--cols', '80', '--rows', '24', str(speaker)], env=env)
     cells, colors = screen(out, 80)
-    assert all(colors[12][x] == (255, 255, 255) for x in range(8, 14)), colors[12][7:15]
-    assert colors[12][7] != (255, 255, 255) and colors[12][14] != (255, 255, 255)
-    assert all(colors[11][x] != (255, 255, 255) for x in range(8, 14))
-    assert ''.join(cells[12][8:14]) == '  MC  '
+    assert all(colors[13][x] == (255, 255, 255) for x in range(14, 20)), colors[13][13:21]
+    assert colors[13][13] != (255, 255, 255) and colors[13][20] != (255, 255, 255)
+    assert all(colors[12][x] != (255, 255, 255) for x in range(14, 20))
+    assert ''.join(cells[13][14:20]) == '  MC  '
     print('One-row nameplate covers its full width without leaking')
 
     # Interactive focus redraw must keep the pink strip bounded to the box.
@@ -120,8 +143,8 @@ with tempfile.TemporaryDirectory() as tmp:
         drain(.5)
         cells, colors = screen(output, 80)
         row = cells[21]
-        assert row[8] == ' ' and row[70] == ' ', ''.join(row)
-        assert colors[21][8] == colors[21][70] == (255, 182, 215)
+        assert row[14] == ' ' and row[65] == ' ', ''.join(row)
+        assert colors[21][14] == colors[21][65] == (255, 182, 215)
         assert 'Save  Load  Settings' in ''.join(row), ''.join(row)
         os.write(fd, b'\x1b')
         drain(.3)
