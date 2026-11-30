@@ -94,7 +94,7 @@ scene.sh vocabulary -- a scene file is one directive per line
 
   bg NAME                 background, or `bg none`
   cutscene NAME           clear the cast and fade in cutscenes/NAME/1.ans
-  cutscene progress       crossfade to the next frame over half a second
+  cutscene progress       crossfade to the next frame over about 0.25 seconds
   cast CHAR ...           who is on screen, left to right.  Positions follow
                           the count, the way DDLC does it:
                             1 -> centre   2 -> left, right
@@ -758,7 +758,7 @@ v_bg() {
 # A cutscene is a numbered full-stage image sequence; text and character
 # directives continue to use the ordinary stage and dialogue renderer.
 v_cutscene() {
-    local arg=${1:-} file next level plan layer start elapsed blend_ms=500
+    local arg=${1:-} file next level plan layer start elapsed remaining blend_ms=250
     [[ -n $arg ]] || { warn 'cutscene: expected a name or progress'; return 0; }
     if [[ $arg == progress ]]; then
         [[ -n $CUTSCENE_NAME ]] || { warn 'cutscene progress: no active cutscene'; return 0; }
@@ -782,7 +782,11 @@ v_cutscene() {
                     -v CUTSCENE_BLEND="$level" -f "$here/lib/render.awk" "$plan" "$BG" "$file" | tr -d "\036\r\n")
                 BG_LAYER=$layer BG_LAYER_SET=1
                 draw
-                sleep 0.04
+                remaining=$(( blend_ms - ($(now_ms) - start) ))
+                if (( remaining > 0 )); then
+                    (( remaining > 40 )) && remaining=40
+                    sleep "0.$(printf '%03d' "$remaining")"
+                fi
             done
             BG_LAYER="" BG_LAYER_SET=0
             rm -f "$plan"
