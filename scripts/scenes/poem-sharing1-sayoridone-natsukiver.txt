@@ -1,0 +1,6 @@
+bg clubroom
+playmusic 1.04
+choice text: Who should I show my poem to next?
+choice Natsuki=_continuemusic_ _next natsuki-poem1-natsukiver.txt_
+choice Yuri=_continuemusic_ _next yuri-poem1-natsukiver.txt_
+choice Monika=_continuemusic_ _next monika-poem1-natsukiver.txt_

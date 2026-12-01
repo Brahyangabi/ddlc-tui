@@ -1,0 +1,68 @@
+bg clubroom
+natsuki pose schoolb
+cast natsuki
+natsuki: ...
+mc: ...?
+natsuki pose schoolt: ...Okay, well let's start with the things I don't like!
+natsuki: First of all, um...
+natsuki: ...
+text Natsuki re-reads my poem.
+natsuki pose y14: N-Never mind. I don't feel like giving you my opinion.
+mc: Eh? Then what's the point of sharing in the first place?
+mc: I wrote this when I could have been doing other things.
+natsuki pose n4r22: Uu...
+mc: In fact, remember how I said I wanted to read your poems?
+mc: That's what I had in mind when writing this.
+mc: I want to help you feel comfortable enough to share yours.
+mc: Like Monika said.
+natsuki pose n4x22: Uuuu...!
+natsuki pose schoolg: Well I would be more comfortable sharing my poem if yours was really bad!
+natsuki pose schoolv: You were supposed to show me some dumb poem and make me go 'Hah, well it's not that great but let me show you what real literature looks like!'
+natsuki pose schoolg: And you went and ruined it!
+natsuki: I hope you're happy!
+mc: ...
+mc: ...So, in other words, you're saying you liked it?
+natsuki pose schooln: Urk—
+text Natsuki's retort gets caught in her throat.
+natsuki pose schooly: Uuuuuuuuu...You're so...!
+natsuki: You just...you...don't understand anything, do you?
+natsuki pose q322: I already told you that, you don't have to go announcing it to the world like you're all self-important!
+mc: Pretty sure you never actually said that...
+text I say that mostly to myself.
+text Natsuki must really hate me or something.
+text I can't figure out if it's a win or a loss that she liked my poem.
+mc: In any case... You still need to show me yours, right?
+natsuki pose 3s22: Gr... Fine, I guess.
+natsuki: Only because Monika will make me if I don't.
+readpoem natsukipoem1.txt
+natsuki pose n2q22: Yeah...
+natsuki: I told you that you weren't gonna like it.
+mc: I like it.
+natsuki pose n2h2: What?
+natsuki: Just be honest!
+mc: I am.
+mc: Why are you so convinced that I wouldn't like it?
+natsuki pose 3w22: Well—
+natsuki: Because!
+natsuki: Everyone in high school thinks that writing has to be all sophisticated and stuff...
+natsuki pose q322: So people don't even take my writing seriously.
+mc: But isn't the point of poems for people to express themselves?
+mc: Your writing style wouldn't make your message any less valid.
+natsuki pose schoolj: Yes! Exactly!
+natsuki: I like when it's easy to read, but it hits you hard.
+natsuki pose schoolb: Like in this poem.
+natsuki: Seeing everyone around you do great things can be really disheartening...
+natsuki: So I decided to write about it.
+mc: Yeah, I understand.
+natsuki pose n2a: But the other nice thing about simple writing is that it puts more weight on the wordplay.
+natsuki: Like I set up for a rhyme at the end, but then made it fall flat on purpose.
+natsuki: It helps bring out the feeling in the last line.
+mc: So you did...
+mc: I guess more went into it than I realized.
+natsuki pose n4y22: That's what it means to be a pro!
+natsuki: I'm glad you learned something.
+natsuki: Didn't expect that from the youngest one here, did you?
+mc: Yeah...guess not.
+text I decide to humor her with that last comment.
+text I don't really care how old everyone is, but if Natsuki is feeling proud then I won't take that away from her.
+next poem-sharing1-natsukidone.txt
